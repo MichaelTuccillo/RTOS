@@ -5,14 +5,17 @@
 
 # Add inputs and outputs from these tool invocations to the build variables 
 S_SRCS += \
+../Core/Startup/pendSV.s \
 ../Core/Startup/startup_stm32f401retx.s \
 ../Core/Startup/svc.s 
 
 OBJS += \
+./Core/Startup/pendSV.o \
 ./Core/Startup/startup_stm32f401retx.o \
 ./Core/Startup/svc.o 
 
 S_DEPS += \
+./Core/Startup/pendSV.d \
 ./Core/Startup/startup_stm32f401retx.d \
 ./Core/Startup/svc.d 
 
@@ -24,7 +27,7 @@ Core/Startup/%.o: ../Core/Startup/%.s Core/Startup/subdir.mk
 clean: clean-Core-2f-Startup
 
 clean-Core-2f-Startup:
-	-$(RM) ./Core/Startup/startup_stm32f401retx.d ./Core/Startup/startup_stm32f401retx.o ./Core/Startup/svc.d ./Core/Startup/svc.o
+	-$(RM) ./Core/Startup/pendSV.d ./Core/Startup/pendSV.o ./Core/Startup/startup_stm32f401retx.d ./Core/Startup/startup_stm32f401retx.o ./Core/Startup/svc.d ./Core/Startup/svc.o
 
 .PHONY: clean-Core-2f-Startup
 

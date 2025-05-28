@@ -1,0 +1,12 @@
+../Core/Src/k_task.c:27:6:null_task	16	static
+../Core/Src/k_task.c:33:6:update_tcb	24	static
+../Core/Src/k_task.c:43:8:assign_tid	16	static
+../Core/Src/k_task.c:53:6:init_stack	24	static
+../Core/Src/k_task.c:73:8:get_next_task	16	static
+../Core/Src/k_task.c:96:6:SVC_Handler_Main	48	static,ignoring_inline_asm
+../Core/Src/k_task.c:183:6:PendSV_Handler_Main	16	static,ignoring_inline_asm
+../Core/Src/k_task.c:215:6:osKernelInit	4	static,ignoring_inline_asm
+../Core/Src/k_task.c:219:5:osCreateTask	24	static,ignoring_inline_asm
+../Core/Src/k_task.c:232:5:osKernelStart	16	static,ignoring_inline_asm
+../Core/Src/k_task.c:247:6:thread_switch	4	static,ignoring_inline_asm
+../Core/Src/k_task.c:270:6:print_continuously	8	static

@@ -1,0 +1,12 @@
+../Core/Src/k_task.c:27:6:null_task	1
+../Core/Src/k_task.c:33:6:update_tcb	1
+../Core/Src/k_task.c:43:8:assign_tid	3
+../Core/Src/k_task.c:53:6:init_stack	2
+../Core/Src/k_task.c:73:8:get_next_task	2
+../Core/Src/k_task.c:96:6:SVC_Handler_Main	12
+../Core/Src/k_task.c:183:6:PendSV_Handler_Main	2
+../Core/Src/k_task.c:215:6:osKernelInit	1
+../Core/Src/k_task.c:219:5:osCreateTask	1
+../Core/Src/k_task.c:232:5:osKernelStart	1
+../Core/Src/k_task.c:247:6:thread_switch	1
+../Core/Src/k_task.c:270:6:print_continuously	1
