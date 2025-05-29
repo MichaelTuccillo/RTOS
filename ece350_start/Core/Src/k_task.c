@@ -2,7 +2,7 @@
  * k_task.c
  *
  *  Created on: May 27, 2025
- *      Author: micha
+ *      Author:
  */
 
 #include "k_task.h"
@@ -21,15 +21,43 @@ U32 stacks[MAX_TASKS][STACK_SIZE];
 int initialized = 0;
 int kernel_started = 0;
 
+/**
+ * @brief Temporary functions to test thread execution
+ */
+void thread_one(void) {
+	printf("Entered Thread 1!\r\n");
+	printf("About to yield!\r\n");
+	osYield();
+	printf("Thread 1 returned from yield!\r\n");
+	printf("About to yield!\r\n");
+	osYield();
+}
+
+void thread_two(void) {
+	printf("Entered Thread 2!\r\n");
+	printf("About to yield!\r\n");
+	osYield();
+	printf("Thread 2 returned from yield!\r\n");
+	printf("About to yield!\r\n");
+	osYield();
+}
+
+void infinite_print(void) {
+	while(1){
+		printf("Thread!\r\n");
+	}
+}
+
+void null_task(void* args) {
+	printf("In the Null Task!\r\n");
+	osYield();
+}
+
 /*
  * Helper Functions
  */
-void null_task(void* args) {
-    while (1) {
-        // Idle loop or low-power instruction
-    }
-}
 
+// Update kernel's TCB object for a given task
 void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args)){
 	tcb_array[tid].tid = tid;
 	tcb_array[tid].stack_high = (U32)&stacks[tid][STACK_SIZE - 1];
@@ -40,6 +68,7 @@ void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args)){
 	tcb_used[tid] = 1;
 }
 
+// Retrieves first available tid to be given to new task
 task_t assign_tid(){
 	for (int i=0; i < MAX_TASKS; i++){
 		if (tcb_used[i] == 0){
@@ -50,8 +79,9 @@ task_t assign_tid(){
 	return 0;
 }
 
+// Initializes stack for a new task
 void init_stack(task_t tid, void (*task_fn)(void*)) {
-    U32* sp = &stacks[tid][STACK_SIZE];
+    U32* sp = &stacks[tid][STACK_SIZE-1];
 
     *(--sp) = 1 << 24;           // xPSR
     *(--sp) = (U32)task_fn;      // PC
@@ -70,6 +100,7 @@ void init_stack(task_t tid, void (*task_fn)(void*)) {
     tcb_array[tid].stack_high = (U32)sp; // Set adjusted stack pointer
 }
 
+// Scheduler that uses a round robin algorithm to get next ready task
 task_t get_next_task(){
 	if (ready_tail == ready_head){
 		return TID_NULL;
@@ -108,29 +139,32 @@ void SVC_Handler_Main( unsigned int *svc_args )
     case 0:  /* EnablePrivilegedMode */
       __set_CONTROL( __get_CONTROL( ) & ~CONTROL_nPRIV_Msk ) ;
       break;
-    case 1:  /* thread context switch */
-    	// Initial Null task
+    case 1:  /* Kernel Init */
 		for (int i=0; i < MAX_TASKS; i++){
 			// Set all tasks as not currently used
 			tcb_used[i] = 0;
 
+			// Clear all stacks
 			for (int j = 0; j < STACK_SIZE; j++) {
 				stacks[i][j] = 0;
 			}
 		}
 
+		// Create a null task that will run when no other tasks are ready
 		update_tcb(TID_NULL, READY, null_task);
 
 		init_stack(TID_NULL, null_task);
 
-		// Set queue to null task to start
+		// Ready queue is empty
 		ready_head = 0;
 		ready_tail = 0;
 
+		// Flag for kernel being initialized
 		initialized = 1;
 
     	break;
-    case 2:  /* thread context switch */
+    case 2:  /* Create task */
+    	// Gets task argument
     	TCB *task = (TCB *)svc_args[0];
 
     	// Ensure that stack size matches our requirements (Later will only check min)
@@ -150,30 +184,35 @@ void SVC_Handler_Main( unsigned int *svc_args )
 
 		task->tid = tid;
 
+		// Helpers to set up task
 		update_tcb(tid, READY, task->ptask);
-
 		init_stack(tid, task->ptask);
 
+		// Add task to ready queue
 		ready_queue[ready_tail] = tid;
 		ready_tail = (ready_tail + 1) % MAX_TASKS;
 
-		svc_args[0] = 0;  // success
+		// Return success code
+		svc_args[0] = 0;
 		break;
-    case 3:  /* thread context switch */
+    case 3:  /* Start Kernel */
+    	// Can't start if not initialized yet
     	if (initialized != 1){
     		svc_args[0] = -1;
     		break;
     	}
 
+    	// Increase initialized so that if start is called again it will fail from above condition
     	initialized ++;
 
+    	// Trigger PendSV interrupt to context switch
     	SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
 
-    	if (SCB->ICSR & SCB_ICSR_PENDSVSET_Msk) {
-    		printf("interrupt!\r\n");
-    	}
-
-    	//while (1);
+    	break;
+    case 4: /* OS Yield */
+    	// Trigger PendSV interrupt to context switch
+    	SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
+    	break;
     default: /* unknown SVC */
     	printf("SVC number %i\r\n", svc_number);
       break;
@@ -181,15 +220,17 @@ void SVC_Handler_Main( unsigned int *svc_args )
 }
 
 void PendSV_Handler_Main(void){
-	printf("test!\r\n");
 	U32* stack_ptr;
 
+	// Ensure we have started kernel since we can't save current task if no task was running
 	if (kernel_started == 1){
 		// Save current task context (R4-R11) onto its stack
 		__asm volatile(
 			"MRS %0, PSP\n\t"             // Read current PSP to stack_ptr
 			"STMDB %0!, {R4-R11}\n\t"     // Push R4-R11 to current stack
 			: "=r" (stack_ptr)
+			:
+			: "memory"
 		);
 
 		// Save updated stack pointer into TCB
@@ -201,28 +242,19 @@ void PendSV_Handler_Main(void){
 
 	stack_ptr = (U32*)tcb_array[current_tid].stack_high;
 
-	// Restore next task context (R4-R11) from its stack
-	__asm("MOV SP, %0"				// %0 is arbitrary placeholder
-		:							// No outputs
-		: "r" (stack_ptr)			// Input placeholder of register (r) type
-	);
-	__asm("LDMIA SP!, {R4-R11}");
-	__asm("MOV R0, SP");
-	__asm("MSR PSP, R0");
-
-	// Might have to link
-	kernel_started = 1;
-	__asm("LDR LR, =%0"
+	// Restore next task context (R4-R11) from its stack and set PSP
+	__asm volatile(
+		"LDMIA %0!, {R4-R11}\n\t"     // Load R4-R11 from stack
+		"MSR PSP, %0\n\t"             // Set PSP to updated stack pointer
 		:
-		: "i" (0xFFFFFFFD)
+		: "r" (stack_ptr)
+		: "memory"
 	);
-	__asm("BX LR");
-//	__asm volatile(
-//		"LDMIA %0!, {R4-R11}\n\t"     // Pop R4-R11
-//		"MSR PSP, %0\n\t"             // Write new PSP
-//		:
-//		: "r" (stack_ptr)
-//	);
+
+	kernel_started = 1;
+
+	// Return to thread mode using PSP
+	__asm volatile("BX %0" : : "r" (0xFFFFFFFD));
 }
 
 void osKernelInit(void){
@@ -254,8 +286,12 @@ int osKernelStart(void){
 	return result;
 }
 
+void osYield(void){
+	__asm("SVC #4");
+}
+
 /**
- * @brief  Switches from main thread to another thread
+ * @brief  Switches from main thread to another thread, not used but kept in case
  */
 void thread_switch(void) {
 	// Set stack pointer - note: uses ADDR_STACK initialised in //?A
@@ -275,13 +311,4 @@ void thread_switch(void) {
 		: "i" (0xFFFFFFFD)
 	);
 	__asm("BX LR");
-}
-
-/**
- * @brief Temporary function to test thread execution
- */
-void print_continuously(void) {
-	while(1){
-		printf("Thread!\r\n");
-	}
 }

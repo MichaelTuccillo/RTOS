@@ -48,19 +48,42 @@ int main(void)
 
   osKernelInit();
 
-  TCB mytask = (TCB){
-	.ptask = &print_continuously, //expect this to go into kernel's copy
+  TCB mytaskone = (TCB){
+	.ptask = &thread_one, //expect this to go into kernel's copy
 	.stack_size = STACK_SIZE, //expect this to go into kernel's copy
 	.tid = 0xff, //kernel to assign a TID between 1-15
 	.stack_high = 0, //expect kernel's copy to get an allocated stack address
   };
 
-  if (osCreateTask(&mytask) != 0) { //if successful this should have updated the user's copy with the TID assigned
+  if (osCreateTask(&mytaskone) != 0) { //if successful this should have updated the user's copy with the TID assigned
 	printf("FAIL: osCreateTask failed\r\n");
 	return 0;
   }
 
-  printf("Here!\r\n");
+  TCB mytasktwo = (TCB){
+  	.ptask = &thread_two, //expect this to go into kernel's copy
+  	.stack_size = STACK_SIZE, //expect this to go into kernel's copy
+  	.tid = 0xff, //kernel to assign a TID between 1-15
+  	.stack_high = 0, //expect kernel's copy to get an allocated stack address
+  };
+
+  if (osCreateTask(&mytasktwo) != 0) { //if successful this should have updated the user's copy with the TID assigned
+  	printf("FAIL: osCreateTask failed\r\n");
+  	return 0;
+  }
+
+  TCB infiniteTask = (TCB){
+	.ptask = &infinite_print, //expect this to go into kernel's copy
+	.stack_size = STACK_SIZE, //expect this to go into kernel's copy
+	.tid = 0xff, //kernel to assign a TID between 1-15
+	.stack_high = 0, //expect kernel's copy to get an allocated stack address
+  };
+
+  if (osCreateTask(&infiniteTask) != 0) { //if successful this should have updated the user's copy with the TID assigned
+	printf("FAIL: osCreateTask failed\r\n");
+	return 0;
+  }
+
   osKernelStart();
 
   /* Infinite loop */

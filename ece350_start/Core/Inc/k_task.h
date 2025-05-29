@@ -17,9 +17,12 @@
 void SVC_Handler_Main(unsigned int *svc_args);
 void PendSV_Handler_Main(void);
 void thread_switch(void);
-void print_continuously(void);
+void thread_one(void);
+void thread_two(void);
+void infinite_print(void);
 void osKernelInit(void);
 int osCreateTask(TCB* task);
 int osKernelStart(void);
+void osYield(void);
 
 #endif /* INC_K_TASK_H_ */
