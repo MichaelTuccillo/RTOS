@@ -26,15 +26,19 @@ int kernel_started = 0;
  */
 void thread_one(void) {
 	printf("Entered Thread 1!\r\n");
+	printf("Thread one started (TID: %u)\r\n", osGetTID());
+	test_osGetTID();
 	printf("About to yield!\r\n");
 	osYield();
 	printf("Thread 1 returned from yield!\r\n");
+	test_osTaskInfo();
 	printf("About to yield!\r\n");
 	osYield();
 }
 
 void thread_two(void) {
 	printf("Entered Thread 2!\r\n");
+	printf("Thread two started (TID: %u)\r\n", osGetTID());
 	printf("About to yield!\r\n");
 	osYield();
 	printf("Thread 2 returned from yield!\r\n");
@@ -51,6 +55,38 @@ void infinite_print(void) {
 void null_task(void* args) {
 	printf("In the Null Task!\r\n");
 	osYield();
+}
+
+// Test TCB retrieval
+void test_osTaskInfo(void) {
+    printf("Testing osTaskInfo...\r\n");
+
+    TCB test_copy;
+
+		printf("test_copy: %u\r\n", test_copy);
+
+    // Test with valid TID (e.g., 1)
+    if (osTaskInfo(1, &test_copy) == RTX_OK) {
+        printf("TCB for task 1 retrieved:\r\n");
+        printf("TID: %u, State: %u, Stack high: 0x%lx\r\n",
+               test_copy.tid, test_copy.state, test_copy.stack_high);
+    } else {
+        printf("Failed to retrieve TCB for task 1!\r\n");
+    }
+
+    // Test invalid TID (beyond MAX_TASKS)
+    if (osTaskInfo(MAX_TASKS + 1, &test_copy) == RTX_ERR) {
+        printf("Correctly handled invalid TID.\r\n");
+    } else {
+        printf("Error handling invalid TID!\r\n");
+    }
+}
+
+// Test current TID retrieval
+void test_osGetTID(void) {
+    printf("Testing osGetTID...\r\n");
+    task_t current = osGetTID();
+    printf("Current running TID is: %u\r\n", current);
 }
 
 /*
@@ -140,7 +176,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
       __set_CONTROL( __get_CONTROL( ) & ~CONTROL_nPRIV_Msk ) ;
       break;
     case 1:  /* Kernel Init */
-		for (int i=0; i < MAX_TASKS; i++){
+		for (int i = 0; i < MAX_TASKS; i++){
 			// Set all tasks as not currently used
 			tcb_used[i] = 0;
 
@@ -312,3 +348,20 @@ void thread_switch(void) {
 	);
 	__asm("BX LR");
 }
+
+int osTaskInfo(task_t TID, TCB* task_copy) {
+    // Check TID validity
+    if (TID >= MAX_TASKS || tcb_used[TID] == 0) {
+        return RTX_ERR;
+    }
+
+    // Copy kernel-managed TCB to user provided pointer
+    *task_copy = tcb_array[TID];
+
+    return RTX_OK;
+}
+
+task_t osGetTID(void) {
+    return kernel_started ? current_tid : TID_NULL;
+}
+

@@ -36,4 +36,8 @@ typedef struct task_control_block {
     // Add fields like priority, next pointer for queues, etc.
 } TCB;
 
+// Common return status codes
+#define RTX_OK 0
+#define RTX_ERR (-1)
+
 #endif /* INC_COMMON_H_ */

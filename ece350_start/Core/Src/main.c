@@ -79,10 +79,10 @@ int main(void)
 	.stack_high = 0, //expect kernel's copy to get an allocated stack address
   };
 
-  if (osCreateTask(&infiniteTask) != 0) { //if successful this should have updated the user's copy with the TID assigned
-	printf("FAIL: osCreateTask failed\r\n");
-	return 0;
-  }
+//  if (osCreateTask(&infiniteTask) != 0) { //if successful this should have updated the user's copy with the TID assigned
+//	printf("FAIL: osCreateTask failed\r\n");
+//	return 0;
+//  }
 
   osKernelStart();
 

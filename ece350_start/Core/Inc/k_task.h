@@ -24,5 +24,8 @@ void osKernelInit(void);
 int osCreateTask(TCB* task);
 int osKernelStart(void);
 void osYield(void);
+int osTaskInfo(task_t TID, TCB* task_copy);
+task_t osGetTID(void);
+
 
 #endif /* INC_K_TASK_H_ */
