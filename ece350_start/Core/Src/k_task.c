@@ -203,9 +203,9 @@ void SVC_Handler_Main( unsigned int *svc_args )
     	// Gets task argument
     	TCB *task = (TCB *)svc_args[0];
 
-    	// Ensure that stack size matches our requirements (Later will only check min)
+    	// Ensure that stack size matches our requirements (MDV: should be < not !=)
 		if (task == NULL || task->stack_size != STACK_SIZE){
-			svc_args[0] = -1;
+			svc_args[0] = RTX_ERR;
 			break;
 		}
 
@@ -214,7 +214,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 
 		// Already at max number of tasks
 		if (tid < 1){
-			svc_args[0] = -1;
+			svc_args[0] = RTX_ERR;
 			break;
 		}
 
@@ -229,19 +229,20 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		ready_tail = (ready_tail + 1) % MAX_TASKS;
 
 		// Return success code
-		svc_args[0] = 0;
+		svc_args[0] = RTX_OK;
 		break;
     case 3:  /* Start Kernel */
     	// Can't start if not initialized yet
     	if (initialized != 1){
-    		svc_args[0] = -1;
+    		svc_args[0] = RTX_ERR;
     		break;
     	}
 
-    	// Increase initialized so that if start is called again it will fail from above condition
+    	// So above condition will fail if SVC 3 called again
     	initialized ++;
 
     	// Trigger PendSV interrupt to context switch
+		// (preferred to SVC since PendSV is lowest priority/won't interrupt kernel)
     	SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
 
     	break;
@@ -249,6 +250,16 @@ void SVC_Handler_Main( unsigned int *svc_args )
     	// Trigger PendSV interrupt to context switch
     	SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
     	break;
+	case 5: /* OS Task Exit */
+		// Call task exit function
+		if (osTaskExit() == RTX_OK) {
+			// If task exit was successful, trigger PendSV to switch tasks
+			SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
+		} else {
+			// If task exit failed, return error
+			svc_args[0] = RTX_ERR;
+		}
+		break;
     default: /* unknown SVC */
     	printf("SVC number %i\r\n", svc_number);
       break;
@@ -271,12 +282,15 @@ void PendSV_Handler_Main(void){
 
 		// Save updated stack pointer into TCB
 		tcb_array[current_tid].stack_high = (U32)stack_ptr;
+		tcb_array[current_tid].state = READY;
 	}
 
+	// Round robin scheduler runs here to choose next task ID
 	task_t next_tid = get_next_task();
 	current_tid = next_tid;
 
 	stack_ptr = (U32*)tcb_array[current_tid].stack_high;
+	tcb_array[current_tid].state = RUNNING;
 
 	// Restore next task context (R4-R11) from its stack and set PSP
 	__asm volatile(
@@ -300,7 +314,7 @@ void osKernelInit(void){
 int osCreateTask(TCB* task){
 	int result;
 	__asm volatile (
-		"mov r0, %1 \n"   // Pass 'task' as argument in r0
+		"mov r0, %1 \n"   // Pass task pointer as arg in r0 (becomes args[0])
 		"svc #2 \n"       // Trigger SVC
 		"mov %0, r0 \n"   // Retrieve return value from r0
 		: "=r" (result)   // output
@@ -365,3 +379,24 @@ task_t osGetTID(void) {
     return kernel_started ? current_tid : TID_NULL;
 }
 
+/* 
+ * @brief  Exits the current task and cleans up its resources. Called by SVC #5
+ * @return RTX_ERR on failure, else none
+ */
+int osTaskExit(void) {
+	// Clean up task data, then switch tasks (call PendSV handler, with kernel_started = 0)
+
+	// Validation
+	if (kernel_started == 0 || current_tid >= MAX_TASKS || tcb_used[current_tid] == 0) {
+		return RTX_ERR;
+	}
+
+	// Clean up TCB
+	tcb_used[current_tid] = 0;
+	update_tcb(current_tid, DORMANT, null_task);
+
+	// Reset stack
+	for (int i = 0; i < STACK_SIZE; i++) {
+		stacks[current_tid][i] = 0;
+	}
+}
