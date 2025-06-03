@@ -34,7 +34,14 @@ typedef struct task_control_block {
     U8 state;
     U16 stack_size;
     // Add fields like priority, next pointer for queues, etc.
+    U32 stack_ptr;
 } TCB;
+
+// Free space
+typedef struct free_space {
+    U32 start;  // Start address of the free space
+    U32 size;    // Size of the free space
+} FreeSpace;
 
 // Common return status codes
 #define RTX_OK 0

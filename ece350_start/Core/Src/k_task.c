@@ -17,9 +17,10 @@ U8 tcb_used[MAX_TASKS];
 task_t current_tid;
 task_t ready_queue[MAX_TASKS-1];
 int ready_head, ready_tail;
-U32 stacks[MAX_TASKS][STACK_SIZE];
+U32 stacks[MAX_TASKS*STACK_SIZE];
 int initialized = 0;
 int kernel_started = 0;
+FreeSpace free_space[MAX_TASKS];
 
 /**
  * @brief Temporary functions to test thread execution
@@ -94,13 +95,12 @@ void test_osGetTID(void) {
  */
 
 // Update kernel's TCB object for a given task
-void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args)){
+void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args), U16 stack_size, U32* stack_high) {
 	tcb_array[tid].tid = tid;
-	tcb_array[tid].stack_high = (U32)&stacks[tid][STACK_SIZE - 1];
+	tcb_array[tid].stack_high = stack_high;
 	tcb_array[tid].state = task_state;
 	tcb_array[tid].ptask = task_fn;
-	tcb_array[tid].stack_size = STACK_SIZE;
-
+	tcb_array[tid].stack_size = stack_size;
 	tcb_used[tid] = 1;
 }
 
@@ -116,8 +116,10 @@ task_t assign_tid(){
 }
 
 // Initializes stack for a new task
-void init_stack(task_t tid, void (*task_fn)(void*)) {
-    U32* sp = &stacks[tid][STACK_SIZE-1];
+void init_stack(task_t tid, void (*task_fn)(void*), U32* stack_ptr) {
+	// MDV Need to figure out a space for the stack before we start messing with it
+	// or return error if there's no room for the stack
+    U32* sp = stack_ptr;
 
     *(--sp) = 1 << 24;           // xPSR
     *(--sp) = (U32)task_fn;      // PC
@@ -133,7 +135,7 @@ void init_stack(task_t tid, void (*task_fn)(void*)) {
 		*(--sp) = 0x0A;          // R4–R11
 	}
 
-    tcb_array[tid].stack_high = (U32)sp; // Set adjusted stack pointer
+    tcb_array[tid].stack_ptr = (U32)sp; // Set adjusted stack pointer
 }
 
 // Scheduler that uses a round robin algorithm to get next ready task
@@ -163,6 +165,9 @@ task_t get_next_task(){
 void SVC_Handler_Main( unsigned int *svc_args )
 {
   unsigned int svc_number;
+  U16 stack_size;
+  U32* stack_high;
+  int allocated;
 
   /*
   * Stack contains:
@@ -176,20 +181,33 @@ void SVC_Handler_Main( unsigned int *svc_args )
       __set_CONTROL( __get_CONTROL( ) & ~CONTROL_nPRIV_Msk ) ;
       break;
     case 1:  /* Kernel Init */
+		// Initialize free space with the entire stacks array
+		free_space[0] = (FreeSpace){&stacks, MAX_TASKS*STACK_SIZE};
+		for (int i = 1; i < MAX_TASKS; i++) {
+			free_space[i] = (FreeSpace){0, 0};
+		}
+
 		for (int i = 0; i < MAX_TASKS; i++){
 			// Set all tasks as not currently used
 			tcb_used[i] = 0;
+		}
 
-			// Clear all stacks
-			for (int j = 0; j < STACK_SIZE; j++) {
-				stacks[i][j] = 0;
-			}
+		// Clear all stacks
+		for (int j = 0; j < MAX_TASKS*STACK_SIZE; j++) {
+			stacks[j] = 0;
 		}
 
 		// Create a null task that will run when no other tasks are ready
-		update_tcb(TID_NULL, READY, null_task);
+		stack_size;
+		stack_high;
+		allocated = allocate_stack(&stack_size, &stack_high);
+		if (allocated != RTX_OK) {
+			svc_args[0] = RTX_ERR;
+			break;
+		}
 
-		init_stack(TID_NULL, null_task);
+		update_tcb(TID_NULL, READY, null_task, stack_size, stack_high);
+		init_stack(TID_NULL, null_task, stack_high);
 
 		// Ready queue is empty
 		ready_head = 0;
@@ -203,8 +221,8 @@ void SVC_Handler_Main( unsigned int *svc_args )
     	// Gets task argument
     	TCB *task = (TCB *)svc_args[0];
 
-    	// Ensure that stack size matches our requirements (MDV: should be < not !=)
-		if (task == NULL || task->stack_size != STACK_SIZE){
+    	// Ensure that stack size matches our requirements
+		if (task == NULL || task->stack_size < STACK_SIZE){
 			svc_args[0] = RTX_ERR;
 			break;
 		}
@@ -221,8 +239,16 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		task->tid = tid;
 
 		// Helpers to set up task
-		update_tcb(tid, READY, task->ptask);
-		init_stack(tid, task->ptask);
+		stack_size;
+		stack_high;
+		allocated = allocate_stack(&stack_size, &stack_high);
+		if (allocated != RTX_OK) {
+			svc_args[0] = RTX_ERR;
+			break;
+		}
+
+		update_tcb(tid, READY, task->ptask, stack_size, stack_high);
+		init_stack(tid, task->ptask, stack_high);
 
 		// Add task to ready queue
 		ready_queue[ready_tail] = tid;
@@ -281,7 +307,7 @@ void PendSV_Handler_Main(void){
 		);
 
 		// Save updated stack pointer into TCB
-		tcb_array[current_tid].stack_high = (U32)stack_ptr;
+		tcb_array[current_tid].stack_ptr = (U32)stack_ptr;
 		tcb_array[current_tid].state = READY;
 	}
 
@@ -289,7 +315,7 @@ void PendSV_Handler_Main(void){
 	task_t next_tid = get_next_task();
 	current_tid = next_tid;
 
-	stack_ptr = (U32*)tcb_array[current_tid].stack_high;
+	stack_ptr = (U32*)tcb_array[current_tid].stack_ptr;
 	tcb_array[current_tid].state = RUNNING;
 
 	// Restore next task context (R4-R11) from its stack and set PSP
@@ -306,6 +332,29 @@ void PendSV_Handler_Main(void){
 	// Return to thread mode using PSP
 	__asm volatile("BX %0" : : "r" (0xFFFFFFFD));
 }
+
+
+/*
+ * @brief  Allocates a stack for a task
+ * @argval size - Pointer to the size of the stack
+ * @argval ptr - Pointer to the stack pointer
+ * @return RTX_OK on success, RTX_ERR on failure
+ */
+int allocate_stack(U16* size, U32** ptr) {
+   	// Try to find a big enough free space for requested size
+	for (int i = 0; i < MAX_TASKS; i++) {
+		if (free_space[i].size >= *size) {
+			// Found a free space, allocate it
+			*ptr = (U32*)free_space[i].start;
+			free_space[i].start += *size; // Move start pointer forward
+			free_space[i].size -= *size;   // Decrease size of free space
+			return RTX_OK;
+		}
+	}
+
+	return RTX_ERR;
+}
+
 
 void osKernelInit(void){
 	__asm("SVC #1");
@@ -393,10 +442,19 @@ int osTaskExit(void) {
 
 	// Clean up TCB
 	tcb_used[current_tid] = 0;
-	update_tcb(current_tid, DORMANT, null_task);
+	for (int i = 0; i < MAX_TASKS; i++) {
+		if (free_space[i].size == 0) {
+			// Found a free space, mark it as available
+			free_space[i].start = (U32*)tcb_array[current_tid].stack_high;
+			free_space[i].size = tcb_array[current_tid].stack_size;
+			break;
+		}
+	}
+
+	update_tcb(current_tid, DORMANT, null_task, 0, NULL);
 
 	// Reset stack
-	for (int i = 0; i < STACK_SIZE; i++) {
-		stacks[current_tid][i] = 0;
+	for (int i = 0; i < MAX_TASKS*STACK_SIZE; i++) {
+		stacks[i] = 0;
 	}
 }
