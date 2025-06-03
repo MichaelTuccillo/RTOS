@@ -1,37 +1,31 @@
-/* USER CODE BEGIN Header */
-/**
- ******************************************************************************
- * @file           : main.c
- * @brief          : Main program body
- ******************************************************************************
- * @attention
- *
- * Copyright (c) 2023 STMicroelectronics.
- * All rights reserved.
- *
- * This software is licensed under terms that can be found in the LICENSE file
- * in the root directory of this software component.
- * If no LICENSE file comes with this software, it is provided AS-IS.
- *
- ******************************************************************************
- */
-/* USER CODE END Header */
-
-/* Includes ------------------------------------------------------------------*/
-#include "main.h"
-#include <stdio.h> // Only printf is implemented
 #include "common.h"
 #include "k_task.h"
+#include "main.h"
+#include <stdio.h>
 
-/* Main ----------------------------------------------------------------------*/
 
-/**
- * @brief  The application entry point.
- * @retval int
- */
-int main(void)
-{
+int i_test = 0;
 
+void Task1(void *) {
+	i_test++;
+	osYield();
+
+	//instead of a while loop, keep recreating itself and exiting
+	TCB st_mytask;
+	st_mytask.ptask = &Task1;
+	st_mytask.stack_size = 0x400;
+	osCreateTask(&st_mytask);
+	osTaskExit();
+}
+
+void Task2(void *) {
+	while(1){
+		printf("Back to you %d\r\n",i_test);
+		osYield();
+	}
+}
+
+int main(void) {
   /* MCU Configuration: Don't change this or the whole chip won't work!*/
 
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
@@ -42,54 +36,20 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_USART2_UART_Init();
-
   /* MCU Configuration is now complete. Start writing your code below this line */
 
   osKernelInit();
 
-  TCB mytaskone = (TCB){
-      .ptask = &thread_one,     // expect this to go into kernel's copy
-      .stack_size = STACK_SIZE, // expect this to go into kernel's copy
-      .tid = 0xff,              // kernel to assign a TID between 1-15
-      .stack_high = 0,          // expect kernel's copy to get allocated stack address
-  };
+  TCB st_mytask;
+  st_mytask.stack_size = 0x400;
 
-  // if successful this should have updated the user's copy with the TID assigned
-  if (osCreateTask(&mytaskone) != 0)
-  {
-    printf("FAIL: osCreateTask failed\r\n");
-    return 0;
-  }
+  st_mytask.ptask = &Task1;
+  osCreateTask(&st_mytask);
 
-  TCB mytasktwo = (TCB){
-      .ptask = &thread_two,     // expect this to go into kernel's copy
-      .stack_size = STACK_SIZE, // expect this to go into kernel's copy
-      .tid = 0xff,              // kernel to assign a TID between 1-15
-      .stack_high = 0,          // expect kernel's copy to get an allocated stack address
-  };
-
-  // if successful this should have updated the user's copy with the TID assigned
-  if (osCreateTask(&mytasktwo) != 0)
-  {
-    printf("FAIL: osCreateTask failed\r\n");
-    return 0;
-  }
-
-  TCB infiniteTask = (TCB){
-      .ptask = &infinite_print, // expect this to go into kernel's copy
-      .stack_size = STACK_SIZE, // expect this to go into kernel's copy
-      .tid = 0xff,              // kernel to assign a TID between 1-15
-      .stack_high = 0,          // expect kernel's copy to get an allocated stack address
-  };
+  st_mytask.ptask = &Task2;
+  osCreateTask(&st_mytask);
 
   osKernelStart();
 
-  /* Infinite loop */
-  /* USER CODE BEGIN WHILE */
-  while (1)
-  {
-    /* USER CODE END WHILE */
-    /* USER CODE BEGIN 3 */
-  }
-  /* USER CODE END 3 */
+  while (1);
 }

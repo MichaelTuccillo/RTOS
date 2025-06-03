@@ -16,16 +16,14 @@
 /* Declarations --------------------------------------------------------------*/
 void SVC_Handler_Main(unsigned int *svc_args);
 void PendSV_Handler_Main(void);
-void thread_switch(void);
-void thread_one(void);
-void thread_two(void);
-void infinite_print(void);
 void osKernelInit(void);
 int osCreateTask(TCB* task);
 int osKernelStart(void);
 void osYield(void);
 int osTaskInfo(task_t TID, TCB* task_copy);
+int allocate_stack(U16 size, U32** ptr);
 task_t osGetTID(void);
+int osTaskExit(void);
 
 
 #endif /* INC_K_TASK_H_ */

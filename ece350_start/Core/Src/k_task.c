@@ -22,72 +22,9 @@ int initialized = 0;
 int kernel_started = 0;
 FreeSpace free_space[MAX_TASKS];
 
-/**
- * @brief Temporary functions to test thread execution
- */
-void thread_one(void) {
-	printf("Entered Thread 1!\r\n");
-	printf("Thread one started (TID: %u)\r\n", osGetTID());
-	test_osGetTID();
-	printf("About to yield!\r\n");
-	osYield();
-	printf("Thread 1 returned from yield!\r\n");
-	test_osTaskInfo();
-	printf("About to yield!\r\n");
-	osYield();
-}
-
-void thread_two(void) {
-	printf("Entered Thread 2!\r\n");
-	printf("Thread two started (TID: %u)\r\n", osGetTID());
-	printf("About to yield!\r\n");
-	osYield();
-	printf("Thread 2 returned from yield!\r\n");
-	printf("About to yield!\r\n");
-	osYield();
-}
-
-void infinite_print(void) {
-	while(1){
-		printf("Thread!\r\n");
-	}
-}
-
 void null_task(void* args) {
 	printf("In the Null Task!\r\n");
 	osYield();
-}
-
-// Test TCB retrieval
-void test_osTaskInfo(void) {
-    printf("Testing osTaskInfo...\r\n");
-
-    TCB test_copy;
-
-		printf("test_copy: %u\r\n", test_copy);
-
-    // Test with valid TID (e.g., 1)
-    if (osTaskInfo(1, &test_copy) == RTX_OK) {
-        printf("TCB for task 1 retrieved:\r\n");
-        printf("TID: %u, State: %u, Stack high: 0x%lx\r\n",
-               test_copy.tid, test_copy.state, test_copy.stack_high);
-    } else {
-        printf("Failed to retrieve TCB for task 1!\r\n");
-    }
-
-    // Test invalid TID (beyond MAX_TASKS)
-    if (osTaskInfo(MAX_TASKS + 1, &test_copy) == RTX_ERR) {
-        printf("Correctly handled invalid TID.\r\n");
-    } else {
-        printf("Error handling invalid TID!\r\n");
-    }
-}
-
-// Test current TID retrieval
-void test_osGetTID(void) {
-    printf("Testing osGetTID...\r\n");
-    task_t current = osGetTID();
-    printf("Current running TID is: %u\r\n", current);
 }
 
 /*
@@ -97,7 +34,7 @@ void test_osGetTID(void) {
 // Update kernel's TCB object for a given task
 void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args), U16 stack_size, U32* stack_high) {
 	tcb_array[tid].tid = tid;
-	tcb_array[tid].stack_high = stack_high;
+	tcb_array[tid].stack_high = (U32)stack_high;
 	tcb_array[tid].state = task_state;
 	tcb_array[tid].ptask = task_fn;
 	tcb_array[tid].stack_size = stack_size;
@@ -149,10 +86,10 @@ task_t get_next_task(){
 
 	// Move current to end of queue
 	ready_queue[ready_tail] = current;
-	ready_tail = (ready_tail + 1) % MAX_TASKS;
+	ready_tail = (ready_tail + 1) % (MAX_TASKS-1);
 
 	// Move head forward
-	ready_head = (ready_head + 1) % MAX_TASKS;
+	ready_head = (ready_head + 1) % (MAX_TASKS-1);
 
 	// Return the next task to run
 	return current;
@@ -165,7 +102,6 @@ task_t get_next_task(){
 void SVC_Handler_Main( unsigned int *svc_args )
 {
   unsigned int svc_number;
-  U16 stack_size;
   U32* stack_high;
   int allocated;
 
@@ -182,7 +118,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
       break;
     case 1:  /* Kernel Init */
 		// Initialize free space with the entire stacks array
-		free_space[0] = (FreeSpace){&stacks, MAX_TASKS*STACK_SIZE};
+		free_space[0] = (FreeSpace){stacks, MAX_TASKS*STACK_SIZE};
 		for (int i = 1; i < MAX_TASKS; i++) {
 			free_space[i] = (FreeSpace){0, 0};
 		}
@@ -198,15 +134,13 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		}
 
 		// Create a null task that will run when no other tasks are ready
-		stack_size;
-		stack_high;
-		allocated = allocate_stack(&stack_size, &stack_high);
+		allocated = allocate_stack(STACK_SIZE, &stack_high);
 		if (allocated != RTX_OK) {
 			svc_args[0] = RTX_ERR;
 			break;
 		}
 
-		update_tcb(TID_NULL, READY, null_task, stack_size, stack_high);
+		update_tcb(TID_NULL, READY, null_task, STACK_SIZE, stack_high);
 		init_stack(TID_NULL, null_task, stack_high);
 
 		// Ready queue is empty
@@ -239,20 +173,18 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		task->tid = tid;
 
 		// Helpers to set up task
-		stack_size;
-		stack_high;
-		allocated = allocate_stack(&stack_size, &stack_high);
+		allocated = allocate_stack(task->stack_size, &stack_high);
 		if (allocated != RTX_OK) {
 			svc_args[0] = RTX_ERR;
 			break;
 		}
 
-		update_tcb(tid, READY, task->ptask, stack_size, stack_high);
+		update_tcb(tid, READY, task->ptask, task->stack_size, stack_high);
 		init_stack(tid, task->ptask, stack_high);
 
 		// Add task to ready queue
 		ready_queue[ready_tail] = tid;
-		ready_tail = (ready_tail + 1) % MAX_TASKS;
+		ready_tail = (ready_tail + 1) % (MAX_TASKS-1);
 
 		// Return success code
 		svc_args[0] = RTX_OK;
@@ -260,7 +192,6 @@ void SVC_Handler_Main( unsigned int *svc_args )
     case 3:  /* Start Kernel */
     	// Can't start if not initialized yet
     	if (initialized != 1){
-    		svc_args[0] = RTX_ERR;
     		break;
     	}
 
@@ -277,15 +208,35 @@ void SVC_Handler_Main( unsigned int *svc_args )
     	SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
     	break;
 	case 5: /* OS Task Exit */
-		// Call task exit function
-		if (osTaskExit() == RTX_OK) {
-			// If task exit was successful, trigger PendSV to switch tasks
-			SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
-		} else {
-			// If task exit failed, return error
-			svc_args[0] = RTX_ERR;
+
+		// Validation
+		if (kernel_started == 0 || current_tid >= MAX_TASKS || tcb_used[current_tid] == 0) {
+			break;
 		}
+
+		// Calculate stack bottom from stack_high and stack_size
+		U32* stack_bottom = (U32*)((U8*)tcb_array[current_tid].stack_high - (tcb_array[current_tid].stack_size * sizeof(U32)));
+		U16 stack_size = tcb_array[current_tid].stack_size;
+
+		// Mark TCB as unused
+		tcb_used[current_tid] = 0;
+
+		// Return stack space to free list
+		for (int i = 0; i < MAX_TASKS; i++) {
+			if (free_space[i].size == 0) {
+				free_space[i].start = stack_bottom;
+				free_space[i].size = stack_size;
+				break;
+			}
+		}
+
+		update_tcb(current_tid, DORMANT, null_task, 0, NULL);
+
+		// If task exit was successful, trigger PendSV to switch tasks
+		SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
+
 		break;
+
     default: /* unknown SVC */
     	printf("SVC number %i\r\n", svc_number);
       break;
@@ -340,14 +291,17 @@ void PendSV_Handler_Main(void){
  * @argval ptr - Pointer to the stack pointer
  * @return RTX_OK on success, RTX_ERR on failure
  */
-int allocate_stack(U16* size, U32** ptr) {
+int allocate_stack(U16 size, U32** ptr) {
    	// Try to find a big enough free space for requested size
 	for (int i = 0; i < MAX_TASKS; i++) {
-		if (free_space[i].size >= *size) {
+		if (free_space[i].size >= size) {
 			// Found a free space, allocate it
-			*ptr = (U32*)free_space[i].start;
-			free_space[i].start += *size; // Move start pointer forward
-			free_space[i].size -= *size;   // Decrease size of free space
+			// Calculate top of allocated stack (highest address)
+			*ptr = (U32*)((U8*)free_space[i].start + (size * sizeof(U32)));
+
+			// Update free space (fix pointer arithmetic)
+			free_space[i].start = (U32*)((U8*)free_space[i].start + (size * sizeof(U32)));
+			free_space[i].size -= (size);
 			return RTX_OK;
 		}
 	}
@@ -368,48 +322,18 @@ int osCreateTask(TCB* task){
 		"mov %0, r0 \n"   // Retrieve return value from r0
 		: "=r" (result)   // output
 		: "r" (task)      // input
-		: "r0"            // clobbered
+		: "r0", "memory"            // clobbered
 	);
 	return result;
 }
 
 int osKernelStart(void){
-	int result;
-	__asm volatile (
-		"svc #3 \n"       // Trigger SVC
-		"mov %0, r0 \n"   // Retrieve return value from r0
-		: "=r" (result)   // output
-		:
-		: "r0"            // clobbered
-	);
-	return result;
+	__asm("SVC #3");
+	return RTX_ERR;
 }
 
 void osYield(void){
 	__asm("SVC #4");
-}
-
-/**
- * @brief  Switches from main thread to another thread, not used but kept in case
- */
-void thread_switch(void) {
-	// Set stack pointer - note: uses ADDR_STACK initialised in //?A
-	__asm("MOV SP, %0"				// %0 is arbitrary placeholder
-		:							// No outputs
-		: "r" (ADDR_STACK)			// Input placeholder of register (r) type
-	);
-	// Pop stack - note: relies on values pushed in //?B
-	__asm("LDMIA SP!, {R4-R11}");
-	// Update PSP register (MSR = move special register)
-	__asm("MOV R0, SP");
-	__asm("MSR PSP, R0");
-	// Return such that SP = PSP not MSP
-	// special value for LR: https://developer.arm.com/documentation/dui0646/c/The-Cortex-M7-Processor/Exception-model/Exception-entry-and-return (Table 2.15)
-	__asm("LDR LR, =%0"
-		:
-		: "i" (0xFFFFFFFD)
-	);
-	__asm("BX LR");
 }
 
 int osTaskInfo(task_t TID, TCB* task_copy) {
@@ -433,28 +357,6 @@ task_t osGetTID(void) {
  * @return RTX_ERR on failure, else none
  */
 int osTaskExit(void) {
-	// Clean up task data, then switch tasks (call PendSV handler, with kernel_started = 0)
-
-	// Validation
-	if (kernel_started == 0 || current_tid >= MAX_TASKS || tcb_used[current_tid] == 0) {
-		return RTX_ERR;
-	}
-
-	// Clean up TCB
-	tcb_used[current_tid] = 0;
-	for (int i = 0; i < MAX_TASKS; i++) {
-		if (free_space[i].size == 0) {
-			// Found a free space, mark it as available
-			free_space[i].start = (U32*)tcb_array[current_tid].stack_high;
-			free_space[i].size = tcb_array[current_tid].stack_size;
-			break;
-		}
-	}
-
-	update_tcb(current_tid, DORMANT, null_task, 0, NULL);
-
-	// Reset stack
-	for (int i = 0; i < MAX_TASKS*STACK_SIZE; i++) {
-		stacks[i] = 0;
-	}
+	__asm("SVC #5");
+	return RTX_ERR;
 }

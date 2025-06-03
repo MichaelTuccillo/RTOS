@@ -39,7 +39,7 @@ typedef struct task_control_block {
 
 // Free space
 typedef struct free_space {
-    U32 start;  // Start address of the free space
+    U32* start;  // Start address of the free space
     U32 size;    // Size of the free space
 } FreeSpace;
 
