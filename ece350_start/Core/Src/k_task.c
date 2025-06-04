@@ -273,6 +273,7 @@ void PendSV_Handler_Main(void){
 	__asm volatile(
 		"LDMIA %0!, {R4-R11}\n\t"     // Load R4-R11 from stack
 		"MSR PSP, %0\n\t"             // Set PSP to updated stack pointer
+		"ISB\n\t"
 		:
 		: "r" (stack_ptr)
 		: "memory"
@@ -298,6 +299,9 @@ int allocate_stack(U16 size, U32** ptr) {
 			// Found a free space, allocate it
 			// Calculate top of allocated stack (highest address)
 			*ptr = (U32*)((U8*)free_space[i].start + (size * sizeof(U32)));
+
+			// align to 8-byte boundary
+			*ptr = (U32*)((uintptr_t)(*ptr) & ~0x7);
 
 			// Update free space (fix pointer arithmetic)
 			free_space[i].start = (U32*)((U8*)free_space[i].start + (size * sizeof(U32)));
