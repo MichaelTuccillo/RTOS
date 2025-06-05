@@ -7,6 +7,8 @@
 int i_test = 0;
 
 void Task1(void *) {
+	printf("[TASK 1] Started running\r\n");
+
 	i_test++;
 	osYield();
 
@@ -19,6 +21,7 @@ void Task1(void *) {
 }
 
 void Task2(void *) {
+	printf("[TASK 2] Started running\r\n");
 	while(1){
 		printf("Back to you %d\r\n",i_test);
 		osYield();
@@ -37,6 +40,8 @@ int main(void) {
   MX_GPIO_Init();
   MX_USART2_UART_Init();
   /* MCU Configuration is now complete. Start writing your code below this line */
+
+  printf("[main] ================PROGRAM START================\r\n");
 
   osKernelInit();
 

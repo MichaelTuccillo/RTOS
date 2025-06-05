@@ -139,8 +139,9 @@ task_t get_next_task(){
  * @return RTX_OK on success, RTX_ERR on failure
  */
 int allocate_stack(U16 size, U32** ptr, U32* base) {
+	printf("[allocate_stack] Started running, requesting size %u\r\n", size);
 	// Validate size to be byte aligned (by remoivng LSBs)
-	U16 aligned_size = (size+7) & ~0x7;		// +7 to round up 
+	U16 aligned_size = (size + 7) & ~0x7;		// +7 to round up
 
 	int curr = mem_pool.head;				// idx to current node in free space linked list
 	int prev = -1;							// idx to previous node in free space linked list		
@@ -169,7 +170,6 @@ int allocate_stack(U16 size, U32** ptr, U32* base) {
 
 			return RTX_OK; // Successfully allocated stack
 		}
-
 		prev = curr;					   // Update previous node
 		curr = free_space[curr].next; // Move to next node in linked list
 	}
@@ -282,6 +282,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
   * First argument (r0) is svc_args[0]
   */
   svc_number = ( ( char * )svc_args[ 6 ] )[ -2 ] ;
+  printf("[SVC_Handler_Main] Started running with SVC Number %u\r\n", svc_number);
   switch( svc_number )
   {
     case 0:  /* EnablePrivilegedMode */
@@ -416,6 +417,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
     	printf("SVC number %i\r\n", svc_number);
       break;
   }
+      printf("SVC handler success!\r\n");
 }
 
 /**
@@ -488,26 +490,42 @@ int osKernelStart(void){
 	return RTX_ERR;
 }
 
+int __attribute__((naked)) svc_create_task_wrapper(TCB* task) {
+    __asm volatile (
+        "mov r0, r0 \n"  // r0 is already the task argument
+        "svc #2 \n"
+        "bx lr \n"
+    );
+}
+
 /*
  * @brief  Creates a task and adds it to the ready queue
  * @argval task - Pointer to a TCB structure with task info
  * @return RTX_OK on success, RTX_ERR on failure
  */
 int osCreateTask(TCB* task){
+//	static TCB task_shadow;
+//	task_shadow = *task;
+//	printf("[osCreateTask] CALLED, task->stack_size: %x, task_shadow.stack_size: %x\r\n", task->stack_size, task_shadow.stack_size);
+//
+//	int result;
+//	__asm volatile (
+//		"mov r0, %1 \n"   // Pass task pointer as arg in r0 (becomes args[0])
+//		"svc #2 \n"       // Trigger SVC
+//		"mov %0, r0 \n"   // Retrieve return value from r0
+//		: "=r" (result)   // output
+//		: "r" (&task_shadow)      // input
+//		: "r0", "memory"            // clobbered
+//	);
+//	printf("[osCreateTask] Success!, result: %d\r\n", result);
+//	return result;
+
 	static TCB task_shadow;
 	task_shadow = *task;
-
-	int result;
-	__asm volatile (
-		"mov r0, %1 \n"   // Pass task pointer as arg in r0 (becomes args[0])
-		"svc #2 \n"       // Trigger SVC
-		"mov %0, r0 \n"   // Retrieve return value from r0
-		: "=r" (result)   // output
-		: "r" (&task_shadow)      // input
-		: "r0", "memory"            // clobbered
-	);
-	return result;
+	printf("[osCreateTask] CALLED, task->stack_size: %x, task_shadow.stack_size: %x\r\n", task->stack_size, task_shadow.stack_size);
+	return svc_create_task_wrapper(&task_shadow);
 }
+
 
 
 /*
@@ -549,6 +567,7 @@ task_t osGetTID(void) {
  * @return RTX_ERR on failure, else none
  */
 int osTaskExit(void) {
+	printf("[osTaskExit] Running...\r\n");
 	__asm("SVC #5");
 	return RTX_ERR;
 }
