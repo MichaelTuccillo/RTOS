@@ -2,60 +2,93 @@
  * k_task.c
  *
  *  Created on: May 27, 2025
- *      Author:
+ *  Authors: Michael, Gavin, Ethan, Madhav
+ *  CITATION: Claude Sonnet wrote the function docstrings and provided the steps to implement coalescing in deallocate_stack.
  */
+
+// ===========================================
+// Global stuff
+// ===========================================
 
 #include "k_task.h"
 #include "common.h"
 #include <stdio.h>
 #include "stm32f4xx.h"  // or the appropriate family for your chip
 
+// Unsure what this is for
 uint32_t* ADDR_STACK;
 
+// TCB management 
 TCB tcb_array[MAX_TASKS];
 U8 tcb_used[MAX_TASKS];
 task_t current_tid;
+
+// Ready queue management
 task_t ready_queue[MAX_TASKS-1];
 int ready_head, ready_tail;
-U32 stacks[MAX_TASKS*STACK_SIZE];
+
+// Memory management
+U8 pool_data[MAX_TASKS*STACK_SIZE];
+FreeSpace free_space[MAX_TASKS];
+U8 free_node_valid[MAX_TASKS];
+MemoryPool mem_pool;
+
+// Kenrel management
 int initialized = 0;
 int kernel_started = 0;
-FreeSpace free_space[MAX_TASKS];
 
+
+// ===========================================
+// Helper functions
+// ===========================================
+
+/* 
+ * @brief  Null task that runs when no other tasks are ready
+ * This task simply yields control to the scheduler.
+ */
 void null_task(void* args) {
 	printf("In the Null Task!\r\n");
 	osYield();
 }
 
-/*
- * Helper Functions
+/**
+ * @brief Updates the TCB for a task
+ * @argval tid - Task ID of the task to update
+ * @argval task_state - New state of the task (READY, RUNNING, DORMANT)
+ * @argval task_fn - Function pointer to the task's entry point
+ * @argval stack_size - Size of the stack for the task
+ * @argval stack_base - Pointer to the base of the stack
+ * @argval stack_ptr - Pointer to the top of the stack
  */
-
-// Update kernel's TCB object for a given task
-void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args), U16 stack_size, U32* stack_high) {
+void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args), U16 stack_size, U32* stack_base, U32* stack_ptr) {
 	tcb_array[tid].tid = tid;
-	tcb_array[tid].stack_high = (U32)stack_high;
 	tcb_array[tid].state = task_state;
 	tcb_array[tid].ptask = task_fn;
 	tcb_array[tid].stack_size = stack_size;
+	tcb_array[tid].stack_base = (U32)stack_base;
+	tcb_array[tid].stack_ptr = (U32)stack_ptr;
+	tcb_array[tid].stack_high = (U32)stack_base + stack_size; // Calculate stack high address
 	tcb_used[tid] = 1;
 }
 
-// Retrieves first available tid to be given to new task
+/**
+ * @brief Assigns a task ID to a new task
+ * @return task_t - The assigned task ID, or 0 if no IDs are available
+ */
 task_t assign_tid(){
-	for (int i=0; i < MAX_TASKS; i++){
-		if (tcb_used[i] == 0){
-			return i;
-		}
+	for (int i=0; i < MAX_TASKS; ++i){
+		if (tcb_used[i] == 0) return i;
 	}
-
 	return 0;
 }
 
-// Initializes stack for a new task
+/**
+ * @brief Initializes the stack for a task
+ * @argval tid - Task ID of the task to initialize
+ * @argval task_fn - Function pointer to the task's entry point
+ * @argval stack_ptr - Pointer to the stack memory location
+ */
 void init_stack(task_t tid, void (*task_fn)(void*), U32* stack_ptr) {
-	// MDV Need to figure out a space for the stack before we start messing with it
-	// or return error if there's no room for the stack
     U32* sp = stack_ptr;
 
     *(--sp) = 1 << 24;           // xPSR
@@ -68,14 +101,17 @@ void init_stack(task_t tid, void (*task_fn)(void*), U32* stack_ptr) {
 	*(--sp) = 0x0A;              // R0
 
 	// Manually popped/pushed in PendSV
-	for (int i = 0; i < 8; i++) {
+	for (int i = 0; i < 8; ++i) {
 		*(--sp) = 0x0A;          // R4–R11
 	}
 
     tcb_array[tid].stack_ptr = (U32)sp; // Set adjusted stack pointer
 }
 
-// Scheduler that uses a round robin algorithm to get next ready task
+/* 
+ * @brief Scheduler that uses a round robin algorithm to get next ready task
+ * @return TID of the next task to run, or TID_NULL if no tasks are ready
+ */
 task_t get_next_task(){
 	if (ready_tail == ready_head){
 		return TID_NULL;
@@ -95,6 +131,140 @@ task_t get_next_task(){
 	return current;
 }
 
+/*
+ * @brief  Allocates a stack for a task
+ * @argval size - Pointer to the size of the stack
+ * @argval ptr - Pointer to the stack pointer
+ * @argval base - Pointer to the base of the stack
+ * @return RTX_OK on success, RTX_ERR on failure
+ */
+int allocate_stack(U16 size, U32** ptr, U32* base) {
+	// Validate size to be byte aligned (by remoivng LSBs)
+	U16 aligned_size = (size+7) & ~0x7;		// +7 to round up 
+
+	int curr = mem_pool.head;				// idx to current node in free space linked list
+	int prev = -1;							// idx to previous node in free space linked list		
+
+	while (curr != -1) {
+		if (free_node_valid[curr] && free_space[curr].size >= aligned_size) {
+			// Update outputs
+			*base = free_space[curr].start;
+			*ptr = (U32*)( free_space[curr].start + aligned_size );
+
+			// Update memory management
+
+			// If free space is exactly necessary size, update linked list
+			if (free_space[curr].size == aligned_size) {
+				free_node_valid[curr] = 0;
+				// If first node, update head
+				if (prev == -1) mem_pool.head = free_space[curr].next;
+				// If intermediate node, bpyass node
+				else free_space[prev].next = free_space[curr].next;
+			
+			// Else if more free space than necessary size, shrink space
+			} else {
+				free_space[curr].start += aligned_size; // Move start pointer forward
+				free_space[curr].size -= aligned_size;  // Reduce size of this free space
+			}
+
+			return RTX_OK; // Successfully allocated stack
+		}
+
+		prev = curr;					   // Update previous node
+		curr = free_space[curr].next; // Move to next node in linked list
+	}
+
+   	return RTX_ERR; // No space found
+}
+
+/*
+ * @brief    Deallocates a stack and handles coalescing
+ * @argval   base - Base address of the allocated stack
+ * @argval   size - Size of the stack in bytes
+ * @return   RTX_OK on success, RTX_ERR on failure
+ * @CITATION I got the steps to implement coalescing from Anthropic's Claude
+ */
+int deallocate_stack(U32 base, U16 size) {
+	U16 aligned_size = (size + 7) & ~7;
+
+	// 1. Update free space book-keeping
+
+	// Find node that will take up deallocated space
+	int new_node = -1;
+	for (int i = 0; i < MAX_TASKS; ++i) {
+		if (!free_node_valid[i]) {
+			new_node = i;
+			break;
+		}
+	}
+	if (new_node == -1) return RTX_ERR; // No free space node available (something v. wrong)
+
+	// Update new node with deallocated space
+	free_node_valid[new_node] = 1; 
+	free_space[new_node].start = base;
+	free_space[new_node].size = aligned_size;
+	free_space[new_node].next = -1;		// need to fix next
+
+	// 2. Insert new node into the free space linked list
+
+	// Find where new node ought to be spaicallly
+	int curr = mem_pool.head;
+	int prev = -1;
+
+	while (curr != -1 && free_space[curr].start < base) {
+		prev = curr;
+		curr = free_space[curr].next;
+	}
+
+	// Add new node to the linked list (either to the head or in the middle)
+	if (prev == -1) {
+		free_space[new_node].next = mem_pool.head;
+		mem_pool.head = new_node; 
+	} else {
+		free_space[new_node].next = curr;
+		free_space[prev].next = new_node;
+	}
+
+	// 3. Coalesce adjacent free spaces (next then previous)
+
+	// Coalesce with next node
+	if (free_space[new_node].next != -1) {
+		int next_node = free_space[new_node].next;
+		
+		// I'm unconfident about byte alignment so doing a +- check here
+		int next_start = free_space[next_node].start;
+		int next_center = base + aligned_size;
+		
+		if (next_start <= (next_center + 1) && next_start >= (next_center - 1)) {	
+			// Coalesce with next node
+			free_node_valid[next_node] = 0;
+			free_space[new_node].size += free_space[next_node].size;
+			free_space[new_node].next = free_space[next_node].next; 
+		}
+	}
+
+	// Coalesce with previous node
+	if (prev != -1) {
+		int prev_end = free_space[prev].start + free_space[prev].size;
+		int new_start = free_space[new_node].start;
+
+		// Again, doing a +- check here
+		if (prev_end <= (new_start + 1) && prev_end >= (new_start - 1)) {
+			// Coalesce with previous node
+			free_node_valid[new_node] = 0;
+			free_space[prev].size += free_space[new_node].size;
+			free_space[prev].next = free_space[new_node].next;
+		}
+	}
+
+	return RTX_OK; // Successfully deallocated stack
+}
+
+
+// ===========================================
+// Interrupt Handlers
+// ===========================================
+
 /**
  * @brief  Maps a system call number to a function to run
  * @argval svc_args - Pointer to stack with register values
@@ -102,7 +272,8 @@ task_t get_next_task(){
 void SVC_Handler_Main( unsigned int *svc_args )
 {
   unsigned int svc_number;
-  U32* stack_high;
+  U32* stack_ptr;
+  U32 stack_base;
   int allocated;
 
   /*
@@ -117,31 +288,46 @@ void SVC_Handler_Main( unsigned int *svc_args )
       __set_CONTROL( __get_CONTROL( ) & ~CONTROL_nPRIV_Msk ) ;
       break;
     case 1:  /* Kernel Init */
-		// Initialize free space with the entire stacks array
-		free_space[0] = (FreeSpace){stacks, MAX_TASKS*STACK_SIZE};
-		for (int i = 1; i < MAX_TASKS; i++) {
-			free_space[i] = (FreeSpace){0, 0};
+		// Initialize memory management
+		mem_pool.start = (U32)pool_data;
+		mem_pool.size = sizeof(pool_data);
+		mem_pool.head = 0;
+		
+		for (int j = 0; j < sizeof(pool_data); ++j) {
+			pool_data[j] = 0;
 		}
 
-		for (int i = 0; i < MAX_TASKS; i++){
-			// Set all tasks as not currently used
+		free_space[0] = (FreeSpace){			// First/only block of free space
+			.start = (U32)mem_pool.start,
+			.size = mem_pool.size,
+			.next = -1						// -1 marks end of linked list
+		};
+		free_node_valid[0] = 1;			
+
+		// Other free spaces are empty
+		for (int i = 1; i < MAX_TASKS; ++i) {
+			free_node_valid[i] = 0;		
+			free_space[i] = (FreeSpace){
+				.start = NULL,
+				.size = 0,
+				.next = -1
+			};
+		}
+
+		// Initialise thread control
+		for (int i = 0; i < MAX_TASKS; ++i){
 			tcb_used[i] = 0;
 		}
 
-		// Clear all stacks
-		for (int j = 0; j < MAX_TASKS*STACK_SIZE; j++) {
-			stacks[j] = 0;
-		}
-
 		// Create a null task that will run when no other tasks are ready
-		allocated = allocate_stack(STACK_SIZE, &stack_high);
+		allocated = allocate_stack(STACK_SIZE, &stack_ptr, &stack_base);
 		if (allocated != RTX_OK) {
 			svc_args[0] = RTX_ERR;
 			break;
 		}
 
-		update_tcb(TID_NULL, READY, null_task, STACK_SIZE, stack_high);
-		init_stack(TID_NULL, null_task, stack_high);
+		update_tcb(TID_NULL, READY, null_task, STACK_SIZE, stack_base, stack_ptr);
+		init_stack(TID_NULL, null_task, stack_ptr);
 
 		// Ready queue is empty
 		ready_head = 0;
@@ -173,14 +359,14 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		task->tid = tid;
 
 		// Helpers to set up task
-		allocated = allocate_stack(task->stack_size, &stack_high);
+		allocated = allocate_stack(task->stack_size, &stack_ptr, &stack_base);
 		if (allocated != RTX_OK) {
 			svc_args[0] = RTX_ERR;
 			break;
 		}
 
-		update_tcb(tid, READY, task->ptask, task->stack_size, stack_high);
-		init_stack(tid, task->ptask, stack_high);
+		update_tcb(tid, READY, task->ptask, task->stack_size, stack_base, stack_ptr);
+		init_stack(tid, task->ptask, stack_ptr);
 
 		// Add task to ready queue
 		ready_queue[ready_tail] = tid;
@@ -214,23 +400,12 @@ void SVC_Handler_Main( unsigned int *svc_args )
 			break;
 		}
 
-		// Calculate stack bottom from stack_high and stack_size
-		U32* stack_bottom = (U32*)((U8*)tcb_array[current_tid].stack_high - (tcb_array[current_tid].stack_size * sizeof(U32)));
-		U16 stack_size = tcb_array[current_tid].stack_size;
+		// Update memory management
+		deallocate_stack(tcb_array[current_tid].stack_base, tcb_array[current_tid].stack_size);
 
 		// Mark TCB as unused
 		tcb_used[current_tid] = 0;
-
-		// Return stack space to free list
-		for (int i = 0; i < MAX_TASKS; i++) {
-			if (free_space[i].size == 0) {
-				free_space[i].start = stack_bottom;
-				free_space[i].size = stack_size;
-				break;
-			}
-		}
-
-		update_tcb(current_tid, DORMANT, null_task, 0, NULL);
+		update_tcb(current_tid, DORMANT, null_task, 0, NULL, NULL);
 
 		// If task exit was successful, trigger PendSV to switch tasks
 		SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
@@ -243,6 +418,11 @@ void SVC_Handler_Main( unsigned int *svc_args )
   }
 }
 
+/**
+ * @brief  PendSV handler for context switching
+ * This function is called when a PendSV interrupt occurs.
+ * It saves the current task's context and switches to the next task.
+ */
 void PendSV_Handler_Main(void){
 	U32* stack_ptr;
 
@@ -286,38 +466,33 @@ void PendSV_Handler_Main(void){
 }
 
 
+
+// ===========================================
+// Public API functions
+// ===========================================
+
 /*
- * @brief  Allocates a stack for a task
- * @argval size - Pointer to the size of the stack
- * @argval ptr - Pointer to the stack pointer
- * @return RTX_OK on success, RTX_ERR on failure
+ * @brief  Initializes the kernel data structures
+ * @return None
  */
-int allocate_stack(U16 size, U32** ptr) {
-   	// Try to find a big enough free space for requested size
-	for (int i = 0; i < MAX_TASKS; i++) {
-		if (free_space[i].size >= size) {
-			// Found a free space, allocate it
-			// Calculate top of allocated stack (highest address)
-			*ptr = (U32*)((U8*)free_space[i].start + (size * sizeof(U32)));
-
-			// align to 8-byte boundary
-			*ptr = (U32*)((uintptr_t)(*ptr) & ~0x7);
-
-			// Update free space (fix pointer arithmetic)
-			free_space[i].start = (U32*)((U8*)free_space[i].start + (size * sizeof(U32)));
-			free_space[i].size -= (size);
-			return RTX_OK;
-		}
-	}
-
-	return RTX_ERR;
-}
-
-
 void osKernelInit(void){
 	__asm("SVC #1");
 }
 
+/*
+ * @brief  Starts a null task on the kernel
+ * @return RTX_ERR if kernel already started, else RTX_OK
+ */
+int osKernelStart(void){
+	__asm("SVC #3");
+	return RTX_ERR;
+}
+
+/*
+ * @brief  Creates a task and adds it to the ready queue
+ * @argval task - Pointer to a TCB structure with task info
+ * @return RTX_OK on success, RTX_ERR on failure
+ */
 int osCreateTask(TCB* task){
 	int result;
 	__asm volatile (
@@ -331,15 +506,21 @@ int osCreateTask(TCB* task){
 	return result;
 }
 
-int osKernelStart(void){
-	__asm("SVC #3");
-	return RTX_ERR;
-}
 
+/*
+ * @brief  Voluntaily stops the current task and allows the scheduler to run
+ * @return None
+ */
 void osYield(void){
 	__asm("SVC #4");
 }
 
+/*
+ * @brief  Gets TCB for a task
+ * @argval TID - Task ID of the task to get ifno for
+ * @argval task_copy - Pointer to a TCB structure to copy the task info into
+ * @return RTX_OK on success, RTX_ERR on failure
+ */
 int osTaskInfo(task_t TID, TCB* task_copy) {
     // Check TID validity
     if (TID >= MAX_TASKS || tcb_used[TID] == 0) {
@@ -352,6 +533,10 @@ int osTaskInfo(task_t TID, TCB* task_copy) {
     return RTX_OK;
 }
 
+/*
+ * @brief  Gets the current task ID
+ * @return TID of the current task, or TID_NULL if kernel not started
+ */
 task_t osGetTID(void) {
     return kernel_started ? current_tid : TID_NULL;
 }

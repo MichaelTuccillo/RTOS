@@ -26,21 +26,29 @@ typedef unsigned short U16;
 typedef char U8;
 typedef unsigned int task_t;
 
-// Task Control Block (TCB)
+// Task Control Block (TCB) (for thread allocation and memory management)
 typedef struct task_control_block {
     void (*ptask)(void* args);
-    U32 stack_high;
+    U32 stack_high;     // (derive from stack_base + stack_size)
     task_t tid;
     U8 state;
     U16 stack_size;
-    // Add fields like priority, next pointer for queues, etc.
+    // Add fields like priority, next pointer for qeues, etc.
     U32 stack_ptr;
+    U32 stack_base;
 } TCB;
 
-// Free space
+// Stack allocation (memry pool and free space)
+typedef struct memory_pool {
+    U32 start;              // Start address of total memory
+    U32 size;               // Size of total memory
+    int head;               // Head of free space linked list
+} MemoryPool;
+
 typedef struct free_space {
-    U32* start;  // Start address of the free space
-    U32 size;    // Size of the free space
+    U32 start;              // Start address of the free space
+    U32 size;               // Size of the free space
+    int next;               // Index of next free space (linked list like)
 } FreeSpace;
 
 // Common return status codes

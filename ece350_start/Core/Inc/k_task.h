@@ -21,7 +21,6 @@ int osCreateTask(TCB* task);
 int osKernelStart(void);
 void osYield(void);
 int osTaskInfo(task_t TID, TCB* task_copy);
-int allocate_stack(U16 size, U32** ptr);
 task_t osGetTID(void);
 int osTaskExit(void);
 
