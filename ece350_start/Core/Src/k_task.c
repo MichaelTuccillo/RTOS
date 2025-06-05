@@ -18,7 +18,7 @@
 // Unsure what this is for
 uint32_t* ADDR_STACK;
 
-// TCB management 
+// TCB management
 TCB tcb_array[MAX_TASKS];
 U8 tcb_used[MAX_TASKS];
 task_t current_tid;
@@ -42,7 +42,7 @@ int kernel_started = 0;
 // Helper functions
 // ===========================================
 
-/* 
+/*
  * @brief  Null task that runs when no other tasks are ready
  * This task simply yields control to the scheduler.
  */
@@ -108,7 +108,7 @@ void init_stack(task_t tid, void (*task_fn)(void*), U32* stack_ptr) {
     tcb_array[tid].stack_ptr = (U32)sp; // Set adjusted stack pointer
 }
 
-/* 
+/*
  * @brief Scheduler that uses a round robin algorithm to get next ready task
  * @return TID of the next task to run, or TID_NULL if no tasks are ready
  */
@@ -139,12 +139,11 @@ task_t get_next_task(){
  * @return RTX_OK on success, RTX_ERR on failure
  */
 int allocate_stack(U16 size, U32** ptr, U32* base) {
-	printf("[allocate_stack] Started running, requesting size %u\r\n", size);
 	// Validate size to be byte aligned (by remoivng LSBs)
-	U16 aligned_size = (size + 7) & ~0x7;		// +7 to round up
+	U16 aligned_size = (size+7) & ~0x7;		// +7 to round up
 
 	int curr = mem_pool.head;				// idx to current node in free space linked list
-	int prev = -1;							// idx to previous node in free space linked list		
+	int prev = -1;							// idx to previous node in free space linked list
 
 	while (curr != -1) {
 		if (free_node_valid[curr] && free_space[curr].size >= aligned_size) {
@@ -161,7 +160,7 @@ int allocate_stack(U16 size, U32** ptr, U32* base) {
 				if (prev == -1) mem_pool.head = free_space[curr].next;
 				// If intermediate node, bpyass node
 				else free_space[prev].next = free_space[curr].next;
-			
+
 			// Else if more free space than necessary size, shrink space
 			} else {
 				free_space[curr].start += aligned_size; // Move start pointer forward
@@ -170,6 +169,7 @@ int allocate_stack(U16 size, U32** ptr, U32* base) {
 
 			return RTX_OK; // Successfully allocated stack
 		}
+
 		prev = curr;					   // Update previous node
 		curr = free_space[curr].next; // Move to next node in linked list
 	}
@@ -200,7 +200,7 @@ int deallocate_stack(U32 base, U16 size) {
 	if (new_node == -1) return RTX_ERR; // No free space node available (something v. wrong)
 
 	// Update new node with deallocated space
-	free_node_valid[new_node] = 1; 
+	free_node_valid[new_node] = 1;
 	free_space[new_node].start = base;
 	free_space[new_node].size = aligned_size;
 	free_space[new_node].next = -1;		// need to fix next
@@ -219,7 +219,7 @@ int deallocate_stack(U32 base, U16 size) {
 	// Add new node to the linked list (either to the head or in the middle)
 	if (prev == -1) {
 		free_space[new_node].next = mem_pool.head;
-		mem_pool.head = new_node; 
+		mem_pool.head = new_node;
 	} else {
 		free_space[new_node].next = curr;
 		free_space[prev].next = new_node;
@@ -230,16 +230,16 @@ int deallocate_stack(U32 base, U16 size) {
 	// Coalesce with next node
 	if (free_space[new_node].next != -1) {
 		int next_node = free_space[new_node].next;
-		
+
 		// I'm unconfident about byte alignment so doing a +- check here
 		int next_start = free_space[next_node].start;
 		int next_center = base + aligned_size;
-		
-		if (next_start <= (next_center + 1) && next_start >= (next_center - 1)) {	
+
+		if (next_start <= (next_center + 1) && next_start >= (next_center - 1)) {
 			// Coalesce with next node
 			free_node_valid[next_node] = 0;
 			free_space[new_node].size += free_space[next_node].size;
-			free_space[new_node].next = free_space[next_node].next; 
+			free_space[new_node].next = free_space[next_node].next;
 		}
 	}
 
@@ -282,7 +282,6 @@ void SVC_Handler_Main( unsigned int *svc_args )
   * First argument (r0) is svc_args[0]
   */
   svc_number = ( ( char * )svc_args[ 6 ] )[ -2 ] ;
-  printf("[SVC_Handler_Main] Started running with SVC Number %u\r\n", svc_number);
   switch( svc_number )
   {
     case 0:  /* EnablePrivilegedMode */
@@ -293,7 +292,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		mem_pool.start = (U32)pool_data;
 		mem_pool.size = sizeof(pool_data);
 		mem_pool.head = 0;
-		
+
 		for (int j = 0; j < sizeof(pool_data); ++j) {
 			pool_data[j] = 0;
 		}
@@ -303,13 +302,13 @@ void SVC_Handler_Main( unsigned int *svc_args )
 			.size = mem_pool.size,
 			.next = -1						// -1 marks end of linked list
 		};
-		free_node_valid[0] = 1;			
+		free_node_valid[0] = 1;
 
 		// Other free spaces are empty
 		for (int i = 1; i < MAX_TASKS; ++i) {
-			free_node_valid[i] = 0;		
+			free_node_valid[i] = 0;
 			free_space[i] = (FreeSpace){
-				.start = NULL,
+				.start = (U32)NULL,
 				.size = 0,
 				.next = -1
 			};
@@ -327,7 +326,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 			break;
 		}
 
-		update_tcb(TID_NULL, READY, null_task, STACK_SIZE, stack_base, stack_ptr);
+		update_tcb(TID_NULL, READY, null_task, STACK_SIZE, (U32*)stack_base, stack_ptr);
 		init_stack(TID_NULL, null_task, stack_ptr);
 
 		// Ready queue is empty
@@ -366,7 +365,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 			break;
 		}
 
-		update_tcb(tid, READY, task->ptask, task->stack_size, stack_base, stack_ptr);
+		update_tcb(tid, READY, task->ptask, task->stack_size, (U32*)stack_base, stack_ptr);
 		init_stack(tid, task->ptask, stack_ptr);
 
 		// Add task to ready queue
@@ -374,7 +373,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		ready_tail = (ready_tail + 1) % (MAX_TASKS-1);
 
 		// Return success code
-		svc_args[0] = RTX_OK;
+		//svc_args[0] = RTX_OK;
 		break;
     case 3:  /* Start Kernel */
     	// Can't start if not initialized yet
@@ -417,7 +416,6 @@ void SVC_Handler_Main( unsigned int *svc_args )
     	printf("SVC number %i\r\n", svc_number);
       break;
   }
-      printf("SVC handler success!\r\n");
 }
 
 /**
@@ -490,42 +488,26 @@ int osKernelStart(void){
 	return RTX_ERR;
 }
 
-int __attribute__((naked)) svc_create_task_wrapper(TCB* task) {
-    __asm volatile (
-        "mov r0, r0 \n"  // r0 is already the task argument
-        "svc #2 \n"
-        "bx lr \n"
-    );
-}
-
 /*
  * @brief  Creates a task and adds it to the ready queue
  * @argval task - Pointer to a TCB structure with task info
  * @return RTX_OK on success, RTX_ERR on failure
  */
 int osCreateTask(TCB* task){
-//	static TCB task_shadow;
-//	task_shadow = *task;
-//	printf("[osCreateTask] CALLED, task->stack_size: %x, task_shadow.stack_size: %x\r\n", task->stack_size, task_shadow.stack_size);
-//
-//	int result;
-//	__asm volatile (
-//		"mov r0, %1 \n"   // Pass task pointer as arg in r0 (becomes args[0])
-//		"svc #2 \n"       // Trigger SVC
-//		"mov %0, r0 \n"   // Retrieve return value from r0
-//		: "=r" (result)   // output
-//		: "r" (&task_shadow)      // input
-//		: "r0", "memory"            // clobbered
-//	);
-//	printf("[osCreateTask] Success!, result: %d\r\n", result);
-//	return result;
-
 	static TCB task_shadow;
 	task_shadow = *task;
-	printf("[osCreateTask] CALLED, task->stack_size: %x, task_shadow.stack_size: %x\r\n", task->stack_size, task_shadow.stack_size);
-	return svc_create_task_wrapper(&task_shadow);
-}
 
+	int result;
+	__asm volatile (
+		"mov r0, %1 \n"   // Pass task pointer as arg in r0 (becomes args[0])
+		"svc #2 \n"       // Trigger SVC
+		"mov %0, r0 \n"   // Retrieve return value from r0
+		: "=r" (result)   // output
+		: "r" (&task_shadow)      // input
+		: "r0", "memory"            // clobbered
+	);
+	return result;
+}
 
 
 /*
@@ -567,7 +549,6 @@ task_t osGetTID(void) {
  * @return RTX_ERR on failure, else none
  */
 int osTaskExit(void) {
-	printf("[osTaskExit] Running...\r\n");
 	__asm("SVC #5");
 	return RTX_ERR;
 }
