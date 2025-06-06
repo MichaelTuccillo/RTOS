@@ -11,7 +11,7 @@ void Task1(void *) {
 	osYield();
 
 	//instead of a while loop, keep recreating itself and exiting
-	static TCB st_mytask;
+	TCB st_mytask;
 	st_mytask.ptask = &Task1;
 	st_mytask.stack_size = 0x400;
 	osCreateTask(&st_mytask);
