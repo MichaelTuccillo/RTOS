@@ -14,6 +14,7 @@
 #include "common.h"
 #include <stdio.h>
 #include "stm32f4xx.h"  // or the appropriate family for your chip
+#include "core_cm4.h"   // For CMSIS core functions and definitions
 
 // Unsure what this is for
 uint32_t* ADDR_STACK;
@@ -67,6 +68,9 @@ void update_tcb(task_t tid,
                 U16 stack_size,
                 U32* stack_base,
                 U32* stack_ptr) {
+    printf("DIAG: update_tcb - tid=%d, state=%d, stack_base=0x%08X, stack_ptr=0x%08X\r\n", 
+           tid, task_state, (U32)stack_base, (U32)stack_ptr);
+           
     tcb_array[tid].tid        = tid;
     tcb_array[tid].state      = task_state;
     tcb_array[tid].ptask      = task_fn;
@@ -75,6 +79,9 @@ void update_tcb(task_t tid,
     tcb_array[tid].stack_ptr  = (U32)stack_ptr;
     tcb_array[tid].stack_high = (U32)stack_base + stack_size;  // Calculate stack high address
     tcb_used[tid]             = 1;
+    
+    printf("DIAG: update_tcb - TCB[%d] updated: stack_ptr=0x%08X, stack_base=0x%08X, stack_high=0x%08X\r\n", 
+           tid, tcb_array[tid].stack_ptr, tcb_array[tid].stack_base, tcb_array[tid].stack_high);
 }
 
 /**
@@ -98,9 +105,13 @@ task_t assign_tid() {
  */
 void init_stack(task_t tid, void (*task_fn)(void*), U32* stack_ptr) {
     U32* sp = stack_ptr;
+    
+    printf("DIAG: init_stack ENTRY - tid=%d, task_fn=0x%08X, stack_ptr=0x%08X\r\n", 
+           tid, (U32)task_fn, (U32)stack_ptr);
 
     // Ensure 8-byte stack alignment
     sp = (U32*)((U32)sp & ~0x7);
+    printf("DIAG: init_stack - aligned sp=0x%08X\r\n", (U32)sp);
 
     *(--sp) = 1 << 24;          // xPSR (Thumb bit set)
     *(--sp) = (U32)task_fn;     // PC
@@ -111,12 +122,17 @@ void init_stack(task_t tid, void (*task_fn)(void*), U32* stack_ptr) {
     *(--sp) = 0x0A;             // R1
     *(--sp) = (U32)NULL;        // R0 - task argument (NULL for now)
 
+    printf("DIAG: init_stack - after context frame, sp=0x%08X\r\n", (U32)sp);
+
     // Manually popped/pushed in PendSV
     for (int i = 0; i < 8; ++i) {
         *(--sp) = 0x0A;         // R4–R11
     }
 
+    printf("DIAG: init_stack - final sp=0x%08X\r\n", (U32)sp);
     tcb_array[tid].stack_ptr = (U32)sp;  // Set adjusted stack pointer
+    printf("DIAG: init_stack EXIT - stored stack_ptr=0x%08X in TCB[%d]\r\n", 
+           tcb_array[tid].stack_ptr, tid);
 }
 
 /*
@@ -124,21 +140,35 @@ void init_stack(task_t tid, void (*task_fn)(void*), U32* stack_ptr) {
  * @return TID    of the next task to run, or TID_NULL if no tasks are ready
  */
 task_t get_next_task() {
+    printf("DIAG: get_next_task ENTRY - head=%d, tail=%d\r\n", ready_head, ready_tail);
+    
     if (ready_tail == ready_head) {
+        printf("DIAG: get_next_task - queue empty, returning TID_NULL\r\n");
+        printf("DIAG: get_next_task - WARNING: No tasks in ready queue! Falling back to null task.\r\n");
         return TID_NULL;
     }
 
-    // Get current task
+    // Get current task and dequeue it (don't re-add immediately!)
     task_t current = ready_queue[ready_head];
+    printf("DIAG: get_next_task - dequeuing task %d from head=%d\r\n", current, ready_head);
 
-    // Move current to end of queue
-    ready_queue[ready_tail] = current;
-    ready_tail              = (ready_tail + 1) % (MAX_TASKS - 1);
-
-    // Move head forward
+    // Move head forward to dequeue the task
     ready_head = (ready_head + 1) % (MAX_TASKS - 1);
+    
+    printf("DIAG: get_next_task - new head=%d, tail=%d\r\n", ready_head, ready_tail);
+    printf("DIAG: get_next_task - queue after dequeue: ");
+    for (int i = ready_head; i != ready_tail; i = (i + 1) % (MAX_TASKS - 1)) {
+        printf("%d ", ready_queue[i]);
+    }
+    printf("\r\n");
 
-    // Return the next task to run
+    // Check if this was the last task in the queue
+    if (ready_head == ready_tail) {
+        printf("DIAG: get_next_task - WARNING: Queue now empty after dequeuing task %d\r\n", current);
+    }
+
+    // Return the dequeued task (it will be re-added when it yields)
+    printf("DIAG: get_next_task EXIT - returning task %d\r\n", current);
     return current;
 }
 
@@ -152,19 +182,30 @@ task_t get_next_task() {
 int allocate_stack(U16 size, U32** ptr, U32* base) {
     // Validate size to be byte-aligned (by removing LSBs)
     U16 aligned_size = (size + 7) & ~0x7;  // +7 to round up
+    
+    printf("DIAG: allocate_stack - requested size=%d, aligned_size=%d\r\n", size, aligned_size);
 
     int  curr = mem_pool.head;  // idx to current node in free-space linked list
     int  prev = -1;             // idx to previous node in free-space linked list
 
+    printf("DIAG: allocate_stack - starting search, head=%d\r\n", curr);
+
     while (curr != -1) {
+        printf("DIAG: allocate_stack - checking node %d: valid=%d, start=0x%08X, size=%d\r\n", 
+               curr, free_node_valid[curr], free_space[curr].start, free_space[curr].size);
+               
         if (free_node_valid[curr] && free_space[curr].size >= aligned_size) {
             // Update outputs
             *base = free_space[curr].start;
             *ptr  = (U32*)(free_space[curr].start + aligned_size);
 
+            printf("DIAG: allocate_stack - ALLOCATED: base=0x%08X, top=0x%08X, size=%d\r\n", 
+                   *base, (U32)*ptr, aligned_size);
+
             // Update memory management
             if (free_space[curr].size == aligned_size) {
                 // If free space is exactly necessary size, update linked list
+                printf("DIAG: allocate_stack - exact fit, removing node %d\r\n", curr);
                 free_node_valid[curr] = 0;
                 if (prev == -1) {
                     mem_pool.head = free_space[curr].next;
@@ -173,8 +214,11 @@ int allocate_stack(U16 size, U32** ptr, U32* base) {
                 }
             } else {
                 // Else if more free space than necessary size, shrink space
+                printf("DIAG: allocate_stack - partial fit, shrinking node %d\r\n", curr);
                 free_space[curr].start += aligned_size;  // Move start pointer forward
                 free_space[curr].size  -= aligned_size;  // Reduce size of this free space
+                printf("DIAG: allocate_stack - node %d new: start=0x%08X, size=%d\r\n", 
+                       curr, free_space[curr].start, free_space[curr].size);
             }
 
             return RTX_OK;  // Successfully allocated stack
@@ -184,6 +228,7 @@ int allocate_stack(U16 size, U32** ptr, U32* base) {
         curr = free_space[curr].next;     // Move to next node in linked list
     }
 
+    printf("DIAG: allocate_stack - FAILED: no space found\r\n");
     return RTX_ERR;  // No space found
 }
 
@@ -350,23 +395,30 @@ void SVC_Handler_Main(unsigned int* svc_args) {
             // Gets task argument
             TCB* task = (TCB*)svc_args[0];
 
+            // DIAGNOSTIC: Print SVC entry
+            printf("DIAG: SVC #2 ENTRY - task=0x%08X\r\n", (U32)task);
+
             // Validate task pointer
             if (task == NULL) {
+                printf("DIAG: SVC #2 - task pointer is NULL\r\n");
                 svc_args[0] = RTX_ERR;
                 break;
             }
 
-            // Ensure that stack size matches our requirements
-            if (task->stack_size < STACK_SIZE) {
+            // Ensure that stack size is reasonable (at least 256 bytes)
+            if (task->stack_size < 256) {
+                printf("DIAG: SVC #2 - stack size too small: %d < 256\r\n", task->stack_size);
                 svc_args[0] = RTX_ERR;
                 break;
             }
 
             // Helper to get a t_id
             task_t tid = assign_tid();
+            printf("DIAG: SVC #2 - assigned TID=%d\r\n", tid);
 
             // Already at max number of tasks
             if (tid == 0) {  // Changed from tid < 1 to tid == 0 for clarity
+                printf("DIAG: SVC #2 - no available TID\r\n");
                 svc_args[0] = RTX_ERR;
                 break;
             }
@@ -374,13 +426,21 @@ void SVC_Handler_Main(unsigned int* svc_args) {
             // Store the original task function before we modify the TCB
             void (*original_task_fn)(void*) = task->ptask;
             U16 original_stack_size = task->stack_size;
+            
+            // Automatically provide more stack space than requested to accommodate local variables
+            U16 actual_stack_size = (original_stack_size < 2048) ? 2048 : original_stack_size;
+            printf("DIAG: SVC #2 - requested=%d bytes, providing=%d bytes\r\n", original_stack_size, actual_stack_size);
 
             // Set the TID in the caller's TCB
             task->tid = tid;
 
             // Helpers to set up task
-            allocated = allocate_stack(original_stack_size, &stack_ptr, &stack_base);
+            allocated = allocate_stack(actual_stack_size, &stack_ptr, &stack_base);
+            printf("DIAG: SVC #2 - stack allocation result=%d, base=0x%08X, ptr=0x%08X\r\n", 
+                   allocated, stack_base, (U32)stack_ptr);
+            
             if (allocated != RTX_OK) {
+                printf("DIAG: SVC #2 - stack allocation failed\r\n");
                 svc_args[0] = RTX_ERR;
                 break;
             }
@@ -388,17 +448,45 @@ void SVC_Handler_Main(unsigned int* svc_args) {
             update_tcb(tid,
                        READY,
                        original_task_fn,
-                       original_stack_size,
+                       actual_stack_size,  // Use actual allocated size
                        (U32*)stack_base,
                        stack_ptr);
             init_stack(tid, original_task_fn, stack_ptr);
 
             // Add task to ready queue
+            printf("DIAG: SVC #2 - adding TID=%d to ready queue at tail=%d\r\n", tid, ready_tail);
+            
+            // DIAGNOSTIC: Print ready queue state before adding new task
+            printf("DIAG: SVC2 READY QUEUE BEFORE ADD - head=%d, tail=%d\r\n", ready_head, ready_tail);
+            printf("DIAG: SVC2 QUEUE CONTENTS BEFORE: ");
+            for (int i = ready_head; i != ready_tail; i = (i + 1) % (MAX_TASKS - 1)) {
+                printf("%d ", ready_queue[i]);
+            }
+            printf("\r\n");
+            
             ready_queue[ready_tail] = tid;
             ready_tail              = (ready_tail + 1) % (MAX_TASKS - 1);
+            printf("DIAG: SVC #2 - ready queue updated, new tail=%d\r\n", ready_tail);
+
+            // Print ready queue contents with detailed validation
+            printf("DIAG: SVC2 READY QUEUE AFTER ADD - head=%d, tail=%d\r\n", ready_head, ready_tail);
+            printf("DIAG: Ready queue contents: ");
+            int count = 0;
+            for (int i = ready_head; i != ready_tail; i = (i + 1) % (MAX_TASKS - 1)) {
+                printf("%d ", ready_queue[i]);
+                count++;
+                if (count > MAX_TASKS) {  // Prevent infinite loop
+                    printf("[INFINITE LOOP DETECTED] ");
+                    break;
+                }
+            }
+            printf("(head=%d, tail=%d, count=%d)\r\n", ready_head, ready_tail, count);
 
             // Return success code
+            printf("DIAG: SVC #2 EXIT - success\r\n");
+            printf("DIAG: SVC #2 - about to return to caller\r\n");
             svc_args[0] = RTX_OK;
+            printf("DIAG: SVC #2 - return value set, exiting SVC handler\r\n");
             break;
 
         case 3:  /* Start Kernel */
@@ -449,48 +537,82 @@ void SVC_Handler_Main(unsigned int* svc_args) {
  * It saves the current task's context and switches to the next task.
  */
 void PendSV_Handler_Main(void) {
-    U32* stack_ptr;
+    printf("DIAG: PendSV_Handler ENTRY - kernel_started=%d, current_tid=%d\r\n", 
+           kernel_started, current_tid);
 
     if (kernel_started == 1) {
         // Only save the context if the task is not exiting.
         if (tcb_array[current_tid].state != DORMANT) {
-            // Save current task's context (R4-R11)
+            printf("DIAG: PendSV - saving context for task %d\r\n", current_tid);
+            
+            // SUPER SIMPLE: Just get the PSP after hardware has saved R0-R3,R12,LR,PC,xPSR
+            // Then manually save R4-R11, and manually update the saved PSP value
+            U32 current_psp_before, current_psp_after;
+            
+            // Get current PSP (points to where hardware saved context)
+            __asm volatile("MRS %0, PSP" : "=r"(current_psp_before) : : "memory");
+            printf("DIAG: PendSV - PSP before saving R4-R11: 0x%08X\r\n", current_psp_before);
+            
+            // Save R4-R11 by manually pushing them and updating PSP
             __asm volatile(
-                "MRS   %0, PSP       \n\t"
-                "STMDB %0!, {R4-R11} \n\t"
-                : "=r"(stack_ptr)
-                :
-                : "memory"  // **FIX**: Added missing memory clobber.
+                "MRS r0, PSP        \n\t"  // Get PSP
+                "STMDB r0!, {r4-r11}\n\t"  // Save R4-R11, decrement r0
+                "MSR PSP, r0        \n\t"  // Update PSP
+                : : : "r0", "memory"
             );
-            tcb_array[current_tid].stack_ptr = (U32)stack_ptr;
+            
+            // Get the updated PSP value
+            __asm volatile("MRS %0, PSP" : "=r"(current_psp_after) : : "memory");
+            printf("DIAG: PendSV - PSP after saving R4-R11: 0x%08X\r\n", current_psp_after);
+            
+            tcb_array[current_tid].stack_ptr = current_psp_after;
             tcb_array[current_tid].state     = READY;
 
             // Add the yielded task to the back of the ready queue.
+            printf("DIAG: PendSV - adding task %d to ready queue at tail=%d\r\n", current_tid, ready_tail);
             ready_queue[ready_tail] = current_tid;
             ready_tail              = (ready_tail + 1) % (MAX_TASKS - 1);
+            
+            printf("DIAG: PendSV - added task %d to ready queue\r\n", current_tid);
+        } else {
+            printf("DIAG: PendSV - task %d is DORMANT, not saving context\r\n", current_tid);
         }
     }
 
     // Dequeue the next task to run.
-    current_tid             = get_next_task();
-    stack_ptr               = (U32*)tcb_array[current_tid].stack_ptr;
+    current_tid = get_next_task();
+    printf("DIAG: PendSV - switching to task %d\r\n", current_tid);
+    
+    // Get stack pointer from TCB
+    U32 next_psp = tcb_array[current_tid].stack_ptr;
+    printf("DIAG: PendSV - restoring from TCB stack_ptr=0x%08X for task %d\r\n", next_psp, current_tid);
+    
     tcb_array[current_tid].state = RUNNING;
 
-    // Restore next task's context (R4-R11) and set PSP
+    // SUPER SIMPLE: Restore R4-R11 and set PSP
+    printf("DIAG: PendSV - about to restore context from 0x%08X\r\n", next_psp);
+    
+    // Restore registers and PSP manually
     __asm volatile(
-        "LDMIA %0!, {R4-R11} \n\t"
-        "MSR   PSP, %0       \n\t"
-        "ISB                 \n\t"
-        :
-        : "r"(stack_ptr)
-        : "memory"
+        "MSR PSP, %0        \n\t"  // Set PSP first
+        "MRS r0, PSP        \n\t"  // Get PSP into r0
+        "LDMIA r0!, {r4-r11}\n\t"  // Load R4-R11, increment r0
+        "MSR PSP, r0        \n\t"  // Update PSP to point past R4-R11
+        : : "r"(next_psp) : "r0", "r4", "r5", "r6", "r8", "r9", "r10", "r11", "memory"
     );
+    
+    // Verify PSP was set correctly
+    U32 actual_psp;
+    __asm volatile("MRS %0, PSP" : "=r"(actual_psp) : : "memory");
+    printf("DIAG: PendSV - final PSP set to 0x%08X for task %d\r\n", actual_psp, current_tid);
 
     if (!kernel_started) {
         kernel_started = 1;
+        printf("DIAG: PendSV - kernel started\r\n");
     }
 
-    __asm volatile("BX %0" : : "r"(0xFFFFFFFD));
+    printf("DIAG: PendSV_Handler EXIT - returning to task %d\r\n", current_tid);
+    __asm volatile("BX %0" : : "r"(0xFFFFFFFD) : "memory");
 }
 
 
@@ -521,7 +643,16 @@ int osKernelStart(void) {
  * @return RTX_OK on success, RTX_ERR on failure
  */
 int osCreateTask(TCB* task) {
+    // DIAGNOSTIC: Print function entry and stack pointer
+    U32 current_sp;
+    __asm volatile("MRS %0, PSP" : "=r"(current_sp));
+    printf("DIAG: osCreateTask ENTRY - current_tid=%d, PSP=0x%08X\r\n", current_tid, current_sp);
+    
     task_shadow = *task; // Make a copy to prevent corruption during context switch
+
+    // DIAGNOSTIC: Print TCB contents before SVC
+    printf("DIAG: TCB before SVC - ptask=0x%08X, stack_size=%d, tid=%d, state=%d\r\n", 
+           (U32)task_shadow.ptask, task_shadow.stack_size, task_shadow.tid, task_shadow.state);
 
     int result;
     __asm volatile(
@@ -532,6 +663,10 @@ int osCreateTask(TCB* task) {
         : "r"(&task_shadow) // input
         : "r0", "memory"    // clobbered
     );
+
+    // DIAGNOSTIC: Print function exit and result
+    __asm volatile("MRS %0, PSP" : "=r"(current_sp));
+    printf("DIAG: osCreateTask EXIT - result=%d, PSP=0x%08X\r\n", result, current_sp);
 
     return result;
 }
