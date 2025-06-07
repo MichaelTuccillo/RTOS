@@ -28,7 +28,7 @@ task_t ready_queue[MAX_TASKS-1];
 int ready_head, ready_tail;
 
 // Memory management
-U8 pool_data[MAX_TASKS*STACK_SIZE];
+U8 pool_data[MAX_TASKS * STACK_SIZE] __attribute__((aligned(8)));
 FreeSpace free_space[MAX_TASKS];
 U8 free_node_valid[MAX_TASKS];
 MemoryPool mem_pool;
@@ -141,19 +141,18 @@ void schedule_next(void) {
 	if (ready_tail == ready_head){
 		current_tid = 0;
 	}
+	else{
+		// Get current task
+		task_t current = ready_queue[ready_head];
+		// Move current to end of queue
+		ready_queue[ready_tail] = current;
+		ready_tail = (ready_tail + 1) % (MAX_TASKS-1);
+		tcb_array[current].state = RUNNING;
+		// Move head forward
+		ready_head = (ready_head + 1) % (MAX_TASKS-1);
 
-	// Get current task
-	task_t current = ready_queue[ready_head];
-	tcb_array[current].state = RUNNING;
-
-	// Move current to end of queue
-	ready_queue[ready_tail] = current;
-	ready_tail = (ready_tail + 1) % (MAX_TASKS-1);
-
-	// Move head forward
-	ready_head = (ready_head + 1) % (MAX_TASKS-1);
-
-	current_tid = current;
+		current_tid = current;
+	}
 }
 
 /*
@@ -410,6 +409,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 
     	// So above condition will fail if SVC 3 called again
     	initialized ++;
+    	kernel_started = 1;
 
     	schedule_next();
     	ADDR_STACK_1 = (uint32_t*)(tcb_array[current_tid].stack_ptr);
