@@ -23,6 +23,8 @@ void osYield(void);
 int osTaskInfo(task_t TID, TCB* task_copy);
 task_t osGetTID(void);
 int osTaskExit(void);
-
+TCB* get_current_task(void);
+void schedule_next(void);
+U32* get_current_task_stack_ptr(void);
 
 #endif /* INC_K_TASK_H_ */

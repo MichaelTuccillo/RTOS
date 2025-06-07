@@ -49,6 +49,9 @@ int main(void) {
   st_mytask.ptask = &Task2;
   osCreateTask(&st_mytask);
 
+  st_mytask.ptask = &Task1;
+  osCreateTask(&st_mytask);
+
   osKernelStart();
 
   while (1);
