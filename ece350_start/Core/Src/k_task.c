@@ -83,12 +83,12 @@ void thread_switch(void) {
 
 /**
  * @brief Updates the TCB for a task
- * @argval tid - Task ID of the task to update
- * @argval task_state - New state of the task (READY, RUNNING, DORMANT)
- * @argval task_fn - Function pointer to the task's entry point
- * @argval stack_size - Size of the stack for the task
- * @argval stack_base - Pointer to the base of the stack
- * @argval stack_ptr - Pointer to the top of the stack
+ * @param tid - Task ID of the task to update
+ * @param task_state - New state of the task (READY, RUNNING, DORMANT)
+ * @param task_fn - Function pointer to the task's entry point
+ * @param stack_size - Size of the stack for the task
+ * @param stack_base - Pointer to the base of the stack
+ * @param stack_ptr - Pointer to the top of the stack
  */
 void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args), U16 stack_size, U32* stack_base, U32* stack_ptr) {
 	tcb_array[tid].tid = tid;
@@ -114,9 +114,9 @@ task_t assign_tid(){
 
 /**
  * @brief Initializes the stack for a task
- * @argval tid - Task ID of the task to initialize
- * @argval task_fn - Function pointer to the task's entry point
- * @argval stack_ptr - Pointer to the stack memory location
+ * @param tid - Task ID of the task to initialize
+ * @param task_fn - Function pointer to the task's entry point
+ * @param stack_ptr - Pointer to the stack memory location
  */
 void init_stack(task_t tid, void (*task_fn)(void*), U32* stack_ptr) {
     U32* sp = stack_ptr;
@@ -157,9 +157,9 @@ void schedule_next(void) {
 
 /*
  * @brief  Allocates a stack for a task
- * @argval size - Pointer to the size of the stack
- * @argval ptr - Pointer to the stack pointer
- * @argval base - Pointer to the base of the stack
+ * @param size - Pointer to the size of the stack
+ * @param ptr - Pointer to the stack pointer
+ * @param base - Pointer to the base of the stack
  * @return RTX_OK on success, RTX_ERR on failure
  */
 int allocate_stack(U16 size, U32** ptr, U32* base) {
@@ -203,8 +203,8 @@ int allocate_stack(U16 size, U32** ptr, U32* base) {
 
 /*
  * @brief    Deallocates a stack and handles coalescing
- * @argval   base - Base address of the allocated stack
- * @argval   size - Size of the stack in bytes
+ * @param   base - Base address of the allocated stack
+ * @param   size - Size of the stack in bytes
  * @return   RTX_OK on success, RTX_ERR on failure
  * @CITATION I got the steps to implement coalescing from Anthropic's Claude
  */
@@ -291,7 +291,7 @@ int deallocate_stack(U32 base, U16 size) {
 
 /**
  * @brief  Maps a system call number to a function to run
- * @argval svc_args - Pointer to stack with register values
+ * @param svc_args - Pointer to stack with register values
  */
 void SVC_Handler_Main( unsigned int *svc_args )
 {
@@ -469,7 +469,7 @@ int osKernelStart(void){
 
 /*
  * @brief  Creates a task and adds it to the ready queue
- * @argval task - Pointer to a TCB structure with task info
+ * @param task - Pointer to a TCB structure with task info
  * @return RTX_OK on success, RTX_ERR on failure
  */
 int osCreateTask(TCB* task){
@@ -500,8 +500,8 @@ void osYield(void){
 
 /*
  * @brief  Gets TCB for a task
- * @argval TID - Task ID of the task to get ifno for
- * @argval task_copy - Pointer to a TCB structure to copy the task info into
+ * @param TID - Task ID of the task to get ifno for
+ * @param task_copy - Pointer to a TCB structure to copy the task info into
  * @return RTX_OK on success, RTX_ERR on failure
  */
 int osTaskInfo(task_t TID, TCB* task_copy) {

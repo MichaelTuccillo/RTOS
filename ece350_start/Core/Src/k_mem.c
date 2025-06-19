@@ -5,4 +5,174 @@
  *      Author:
  */
 
+#include "k_mem.h"
+#include "common.h"
+#include <stdio.h>
+#include "stm32f4xx.h"
 
+// ===========================================
+// Global stuff
+// ===========================================
+
+extern int kernel_started;
+char mem_init = 0;
+
+// Addresses for memory manaegment
+const extern U32 _img_end;
+const extern U32 _estack;
+const extern U32 _Min_Stack_Size;
+const extern U32 _Min_Heap_Size;
+extern task_t current_tid;
+
+// Memory structures
+DLLMem free_blocks;
+DLLMem used_blocks;
+
+// ===========================================
+// Helper functions
+// ===========================================
+
+/*
+ * @brief Finds free memory block with First Fit and updates free_blocks.
+ * @param size Size of memory to allocate in bytes.
+ * @return Address of the start of the free block or NULL if not found. 
+ */
+void* first_fit(size_t size) {
+    DLLMemNode *current = free_blocks.head;
+
+    // Traverse the free blocks list
+    while (current != NULL) {
+        // Found large enuogh free block
+        if (current->data.is_free && current->data.size >= size) {
+            U32 address = current->data.start_addr;
+
+            // Split oversized block
+            if (current->data.size > size) {
+                // Create new free block in remaining space
+                MemMeta new_meta = {
+                    .is_free = 1,
+                    .size = current->data.size - size,
+                    .start_addr = address + size,
+                    .end_addr = current->data.end_addr,
+                    .owner_tid = TID_NULL
+                };
+
+                DLLMemNode *new_node = (DLLMemNode*)(address + size);
+                new_node->prev = current;
+                new_node->data = new_meta;
+
+                // Update free_blocks
+                if (current->next) {
+                    current->next->prev = new_node;
+                    new_node->next = current->next;
+                } else {                            // Last node
+                    new_node->next = NULL; 
+                    free_blocks.tail = new_node;
+                }
+
+                // Update current block's metadata
+                current->data.size = size;
+                current->data.end_addr = address + size - 1;
+                current->next = new_node;
+            } // end of oversized block split
+
+            // Remove current block from free blocks
+            if (current->prev) current->prev->next = current->next;
+            else free_blocks.head = current->next;
+
+            if (current->next) current->next->prev = current->prev;
+            else free_blocks.tail = current->prev;
+
+            return (void*)address;
+        } // end of current size chek
+        current = current->next;  // Move to next node
+    }
+
+    return NULL;  // No suitable block found
+}
+
+// ===========================================
+// OS API
+// ===========================================
+
+/*
+ * @brief Allocates heap and inits metadata for memory management.
+ * @return RTX_OK or RTX_ERR if called multiple times/before kernel init.
+ */
+int k_mem_init() {
+    // Check that not initialised and kernel has started
+    if (!(free_blocks.head == NULL && free_blocks.tail == NULL && kernel_started)) {
+        return RTX_ERR;
+    }
+
+    // Setup first node's metadata
+    MemMeta head_meta = {
+        .is_free = 1,
+        .size = _Min_Heap_Size,
+        .start_addr = (U32)(_img_end + 0x200), 
+        .end_addr = (U32)(_img_end + 0x200 + _Min_Heap_Size - 1),
+        .owner_tid = TID_NULL
+    };
+
+    // Overwrite start of heap
+    DLLMemNode *free_node = (DLLMemNode*)(_img_end+0x200);
+    free_node->next = NULL;
+    free_node->prev = NULL;
+    free_node->data = head_meta;
+
+    // Update memory management structures
+    free_blocks.head = free_node;
+    free_blocks.tail = free_node;
+    mem_init = 1;
+
+    return RTX_OK;
+}
+
+/*
+ * @brief Allocates size bytes using First Fit.
+ * @param size Size of memory to allocate in bytes.
+ * @return start of usable memory (after metadata) or NULL on failure.
+ */
+void* k_mem_alloc(size_t size) {
+    // Validation
+    U32 heap_size = (_estack - _Min_Stack_Size - _img_end - 0x200);
+    size = (size + sizeof(MemMeta) + 3) & ~0x3; // Align size to 4 bytes
+
+    if (!mem_init || size == 0 || size > heap_size) {
+        return NULL;
+    }
+
+    // Outsource DLL block search and free_blocks update
+    U32 address = first_fit(size);
+    if (address == NULL) return NULL;
+
+    // Copy metadata into allocated block
+    MemMeta meta = {
+        .is_free = 0,
+        .size = size,
+        .start_addr = (U32)(address), 
+        .end_addr = (U32)(address + size - 1),
+        .owner_tid = current_tid
+    };
+
+    // Update used_blocks control structure
+    DLLMemNode *used_node = (DLLMemNode*)(address);
+    used_node->next = NULL;
+    used_node->prev = used_blocks.tail;
+    used_node->data = meta;
+
+    if (used_blocks.tail) used_blocks.tail->next = used_node;
+    else used_blocks.head = used_node;      // First node
+    used_blocks.tail = used_node;           
+
+    // Usable memory after metadata
+    return (void*)(address + sizeof(MemMeta));
+}
+
+int k_mem_dealloc(void* ptr) {
+
+}
+
+int k_mem_count_extfrag(size_t size) {
+
+}
