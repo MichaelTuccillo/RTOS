@@ -11,9 +11,10 @@
 #define INC_K_MEM_H_
 #define _img_start 0x20000000
 
-// Data structures
-typedef unsigned long size_t;
+#include <stddef.h>               // For size_t
+#include "common.h"
 
+// Data structures
 typedef struct mem_metadata {
     char is_free;                 // Flag indicating if the block is free
     unsigned int size;            // Size of the memory block

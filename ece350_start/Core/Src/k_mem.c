@@ -145,8 +145,8 @@ void* k_mem_alloc(size_t size) {
     }
 
     // Outsource DLL block search and free_blocks update
-    U32 address = first_fit(size);
-    if (address == NULL) return NULL;
+    U32 address = (U32)first_fit(size);
+    if (!address) return NULL;
 
     // Copy metadata into allocated block
     MemMeta meta = {
