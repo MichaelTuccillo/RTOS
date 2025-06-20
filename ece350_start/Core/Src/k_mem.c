@@ -237,6 +237,21 @@ int k_mem_dealloc(void* ptr) {
     return RTX_OK;  
 }
 
-int k_mem_count_extfrag(size_t size) {
 
+/*
+ * @brief Counts number of free blocks of size < size.
+ * @param size Size of memory to check for fragmentation in bytes.
+ * @return Number of free blocks smaller than size.
+ */
+int k_mem_count_extfrag(size_t size) {
+    if (!mem_init || size == 0) return 0;
+    int count = 0;
+
+    DLLMemNode *current = free_blocks.head;
+    while (current != NULL) {
+        if (current->data.is_free && current->data.size < size) count++;
+        current = current->next;
+    }
+
+    return count;
 }
