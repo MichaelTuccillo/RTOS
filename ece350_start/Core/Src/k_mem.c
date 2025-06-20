@@ -14,7 +14,7 @@
 // Global stuff
 // ===========================================
 
-extern int kernel_started;
+extern int initialized;
 char mem_init = 0;
 
 // Addresses for memory manaegment
@@ -102,22 +102,23 @@ void* first_fit(size_t size) {
  */
 int k_mem_init() {
     // Check that not initialised and kernel has started
-    if (!(free_blocks.head == NULL && free_blocks.tail == NULL && kernel_started)) {
+    if (!(free_blocks.head == NULL && free_blocks.tail == NULL && initialized)) {
         return RTX_ERR;
     }
 
     // Setup first node's metadata
+    U32 heap_size = ((U32)&_estack - (U32)&_Min_Stack_Size - (U32)&_img_end - 0x200);
     MemMeta head_meta = {
         .is_free = 1,
-        .size = _Min_Heap_Size,
-        .start_addr = (U32)(_img_end + 0x200), 
-        .end_addr = (U32)(_img_end + 0x200 + _Min_Heap_Size - 1),
+        .size = heap_size,
+        .start_addr = (U32)((U32)&_img_end + 0x200), 
+        .end_addr = (U32)((U32)&_img_end + 0x200 + heap_size - 1),
         .owner_tid = TID_NULL,
         .code = 0xC1A0C0DE
     };
 
     // Overwrite start of heap
-    DLLMemNode *free_node = (DLLMemNode*)(_img_end+0x200);
+    DLLMemNode *free_node = (DLLMemNode*)((U32)&_img_end+0x200);
     free_node->next = NULL;
     free_node->prev = NULL;
     free_node->data = head_meta;
@@ -137,7 +138,7 @@ int k_mem_init() {
  */
 void* k_mem_alloc(size_t size) {
     // Validation
-    U32 heap_size = (_estack - _Min_Stack_Size - _img_end - 0x200);
+    U32 heap_size = ((U32)&_estack - (U32)&_Min_Stack_Size - (U32)&_img_end - 0x200);
     size = (size + sizeof(DLLMemNode) + 3) & ~0x3;      // Align to 4 bytes
 
     if (!mem_init || size == 0 || size > heap_size) {
