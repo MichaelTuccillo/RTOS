@@ -20,7 +20,9 @@ typedef struct mem_metadata {
     unsigned int start_addr;      // Start address of the memory block
     unsigned int end_addr;        // End address of the memory block
     int owner_tid;                // TID of task that owns this memory block
-                                  // If -1, then owned by kernel
+                                  // If TID_NULL, then owned by kernel
+    unsigned int code;            // Code for the memory block (for debugging
+                                  // memory alignment issues)
 } MemMeta;
 
 typedef struct DLLMem {

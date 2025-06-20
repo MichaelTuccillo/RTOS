@@ -54,7 +54,8 @@ void* first_fit(size_t size) {
                     .size = current->data.size - size,
                     .start_addr = address + size,
                     .end_addr = current->data.end_addr,
-                    .owner_tid = TID_NULL
+                    .owner_tid = TID_NULL,
+                    .code = 0xC1A0C0DE
                 };
 
                 DLLMemNode *new_node = (DLLMemNode*)(address + size);
@@ -111,7 +112,8 @@ int k_mem_init() {
         .size = _Min_Heap_Size,
         .start_addr = (U32)(_img_end + 0x200), 
         .end_addr = (U32)(_img_end + 0x200 + _Min_Heap_Size - 1),
-        .owner_tid = TID_NULL
+        .owner_tid = TID_NULL,
+        .code = 0xC1A0C0DE
     };
 
     // Overwrite start of heap
@@ -136,7 +138,7 @@ int k_mem_init() {
 void* k_mem_alloc(size_t size) {
     // Validation
     U32 heap_size = (_estack - _Min_Stack_Size - _img_end - 0x200);
-    size = (size + sizeof(MemMeta) + 3) & ~0x3; // Align size to 4 bytes
+    size = (size + sizeof(DLLMemNode) + 3) & ~0x3;      // Align to 4 bytes
 
     if (!mem_init || size == 0 || size > heap_size) {
         return NULL;
@@ -152,7 +154,8 @@ void* k_mem_alloc(size_t size) {
         .size = size,
         .start_addr = (U32)(address), 
         .end_addr = (U32)(address + size - 1),
-        .owner_tid = current_tid
+        .owner_tid = current_tid,
+        .code = 0xC1A0C0DE
     };
 
     // Update used_blocks control structure
@@ -162,15 +165,76 @@ void* k_mem_alloc(size_t size) {
     used_node->data = meta;
 
     if (used_blocks.tail) used_blocks.tail->next = used_node;
-    else used_blocks.head = used_node;      // First node
+    else used_blocks.head = used_node;                  // First node
     used_blocks.tail = used_node;           
 
     // Usable memory after metadata
-    return (void*)(address + sizeof(MemMeta));
+    return (void*)(address + sizeof(DLLMemNode));
 }
 
+/*
+ * @brief Frees memory if current task owns it. Coalescees if possible.
+ * @param ptr Pointer to start of usable memory (after metadata).
+ * @return RTX_OK on success, RTX_ERR on failure.
+ */
 int k_mem_dealloc(void* ptr) {
+    // Validation
+    if (ptr == NULL) return RTX_OK;
+    if (!mem_init) return RTX_ERR;
 
+    DLLMemNode *node = (DLLMemNode*)((U32)ptr - sizeof(DLLMemNode));
+    MemMeta *meta = &(node->data);
+    if (meta->code != 0xC1A0C0DE || meta->owner_tid != current_tid || meta->is_free) {
+        return RTX_ERR;  // Invalid metadata
+    }
+
+    // Remove node from used_blocks
+    if (node->prev) node->prev->next = node->next;
+    else used_blocks.head = node->next;                 // First node
+    if (node->next) node->next->prev = node->prev;
+    else used_blocks.tail = node->prev;                 // Last node
+
+    node->data.is_free = 1;
+    node->data.owner_tid = TID_NULL;
+    node->data.code = 0xC1A0C0DE;  
+    
+    // Add node to free_blocks, coalesce if possible (with next then previous)
+    DLLMemNode *current = free_blocks.head;
+    DLLMemNode *prev = NULL;
+    while (current != NULL && current->data.start_addr < meta->start_addr) {
+        prev = current;
+        current = current->next;
+    }
+
+    // Insert node in free_blocks
+    node->next = current;
+    node->prev = prev;
+
+    if (prev) prev->next = node;
+    else free_blocks.head = node;                       // First node
+
+    if (current) current->prev = node;
+    else free_blocks.tail = node;                       // Last node
+
+    // Coalesce with next node if possible
+    if (node->next && node->next->data.start_addr == meta->end_addr + 1) {
+        node->data.size += node->next->data.size;
+        node->data.end_addr = node->next->data.end_addr;
+        node->next = node->next->next;
+        if (node->next) node->next->prev = node;
+        else free_blocks.tail = node;                   // Last node
+    }
+
+    // Coalesce with previous node if possible
+    if (prev && prev->data.end_addr + 1 == meta->start_addr) {
+        prev->data.size += node->data.size;
+        prev->data.end_addr = node->data.end_addr;
+        prev->next = node->next;
+        if (node->next) node->next->prev = prev;
+        else free_blocks.tail = prev;                   // Last node
+    }
+
+    return RTX_OK;  
 }
 
 int k_mem_count_extfrag(size_t size) {
