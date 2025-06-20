@@ -55,6 +55,10 @@ TCB* get_current_task(void) {
 }
 
 U32* get_current_task_stack_ptr(void) {
+    return tcb_array[current_tid].stack_ptr;
+}
+
+U32* get_current_task_stack_ptr_address(void) {
     return &tcb_array[current_tid].stack_ptr;
 }
 
@@ -63,14 +67,14 @@ U32* get_current_task_stack_ptr(void) {
  */
 void thread_switch(void) {
 	// Set stack pointer - note: uses ADDR_STACK_1 initialised in //?A
-	__asm("MOV SP, %0"				// %0 is arbitrary placeholder
+	__asm("MOV R0, %0"				// %0 is arbitrary placeholder
 		:							// No outputs
 		: "r" (ADDR_STACK_1)		// Input placeholder of register (r) type
 	);
 	// Pop stack - note: relies on values pushed in //?B
-	__asm("LDMIA SP!, {R4-R11}");
+	__asm("LDMIA R0!, {R4-R11}");
 	// Update PSP register (MSR = move special register)
-	__asm("MOV R0, SP");
+	//__asm("MOV R0, SP");
 	__asm("MSR PSP, R0");
 	// Return such that SP = PSP not MSP
 	// special value for LR: https://developer.arm.com/documentation/dui0646/c/The-Cortex-M7-Processor/Exception-model/Exception-entry-and-return (Table 2.15)
