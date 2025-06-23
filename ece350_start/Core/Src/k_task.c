@@ -55,12 +55,9 @@ TCB* get_current_task(void) {
 }
 
 U32* get_current_task_stack_ptr(void) {
-    return tcb_array[current_tid].stack_ptr;
-}
-
-U32* get_current_task_stack_ptr_address(void) {
     return &tcb_array[current_tid].stack_ptr;
 }
+
 
 /**
  * @brief  Switches from main thread to another thread
@@ -138,26 +135,30 @@ void init_stack(task_t tid, void (*task_fn)(void*), U32* stack_ptr) {
 }
 
 void schedule_next(void) {
-	if (current_tid != 0){
-		tcb_array[current_tid].state = READY;
-	}
+	TCB current_tcb = tcb_array[current_tid];
 
 	if (ready_tail == ready_head){
 		current_tid = 0;
 	}
 	else{
-		// Get current task
-		task_t current = ready_queue[ready_head];
-		// Move current to end of queue
-		ready_queue[ready_tail] = current;
-		ready_tail = (ready_tail + 1) % (MAX_TASKS-1);
-		tcb_array[current].state = RUNNING;
+		if (current_tcb.state == RUNNING){
+			current_tcb.state = READY;
+			// Move current to end of queue
+			ready_queue[ready_tail] = current_tid;
+			ready_tail = (ready_tail + 1) % (MAX_TASKS-1);
+		}
+
+		// Get next task
+		task_t next = ready_queue[ready_head];
+
+		tcb_array[next].state = RUNNING;
 		// Move head forward
 		ready_head = (ready_head + 1) % (MAX_TASKS-1);
 
-		current_tid = current;
+		current_tid = next;
 	}
 }
+
 
 /*
  * @brief  Allocates a stack for a task
@@ -435,8 +436,8 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		deallocate_stack(tcb_array[current_tid].stack_base, tcb_array[current_tid].stack_size);
 
 		// Mark TCB as unused
-		tcb_used[current_tid] = 0;
 		update_tcb(current_tid, DORMANT, null_task, 0, NULL, NULL);
+		tcb_used[current_tid] = 0;
 
 		// If task exit was successful, trigger PendSV to switch tasks
 		SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
@@ -497,9 +498,9 @@ int osCreateTask(TCB* task){
  * @brief  Voluntaily stops the current task and allows the scheduler to run
  * @return None
  */
-__attribute__((naked))
 void osYield(void){
 	__asm("SVC #4");
+	return;
 }
 
 /*

@@ -19,10 +19,6 @@ PendSV_Handler:
         MRS     R2, PSP
         STMDB   R2!, {R4-R11}
 
-        PUSH    {R2, LR}
-	    BL      get_current_task_stack_ptr_address
-	    POP     {R2, LR}
-
         STR		R2, [R0]
 
 	skip_save:
@@ -34,9 +30,9 @@ PendSV_Handler:
         BL      get_current_task_stack_ptr
         POP     {LR}
 
-        //LDR     R1, [R0]
-        LDMIA   R0!, {R4-R11}
-        MSR     PSP, R0
+        LDR     R1, [R0]
+        LDMIA   R1!, {R4-R11}
+        MSR     PSP, R1
 
         LDR     LR, =0xFFFFFFFD
 
