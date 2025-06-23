@@ -446,7 +446,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		break;
 	case 6: /* osTaskInfo */
 		task_t TID = (task_t)svc_args[0];
-		TCB *task = (TCB *)svc_args[1];
+		TCB *tcb = (TCB *)svc_args[1];
 
 		// Check TID validity
 		if (TID >= MAX_TASKS || tcb_used[TID] == 0) {
@@ -455,7 +455,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		}
 
 		// Copy kernel-managed TCB to user provided pointer
-		*task = tcb_array[TID];
+		*tcb = tcb_array[TID];
 
 		svc_args[0] = RTX_OK;
 		break;
