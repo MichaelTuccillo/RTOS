@@ -14,6 +14,7 @@
 #include "common.h"
 #include <stdio.h>
 #include "stm32f4xx.h"  // or the appropriate family for your chip
+#include "core_cm4.h"
 
 // Unsure what this is for
 uint32_t* ADDR_STACK_1;
@@ -21,7 +22,7 @@ uint32_t* ADDR_STACK_1;
 // TCB management
 TCB tcb_array[MAX_TASKS];
 U8 tcb_used[MAX_TASKS];
-task_t current_tid;
+task_t current_tid = TID_NULL;
 
 // Ready queue management
 task_t ready_queue[MAX_TASKS-1];

@@ -42,12 +42,12 @@ void* first_fit(size_t size) {
 
     // Traverse the free blocks list
     while (current != NULL) {
-        // Found large enuogh free block
+        // Found large enough free block
         if (current->data.is_free && current->data.size >= size) {
             U32 address = current->data.start_addr;
 
-            // Split oversized block
-            if (current->data.size > size) {
+            // Split oversized block ONLY if remaining space can hold a DLLMemNode
+            if (current->data.size > size && (current->data.size - size) >= sizeof(DLLMemNode)) {
                 // Create new free block in remaining space
                 MemMeta new_meta = {
                     .is_free = 1,
@@ -85,7 +85,7 @@ void* first_fit(size_t size) {
             else free_blocks.tail = current->prev;
 
             return (void*)address;
-        } // end of current size chek
+        }
         current = current->next;  // Move to next node
     }
 
