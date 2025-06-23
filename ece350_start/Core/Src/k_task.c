@@ -444,7 +444,24 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
 
 		break;
+	case 6: /* osTaskInfo */
+		task_t TID = (task_t)svc_args[0];
+		TCB *task = (TCB *)svc_args[1];
 
+		// Check TID validity
+		if (TID >= MAX_TASKS || tcb_used[TID] == 0) {
+			svc_args[0] = RTX_ERR;
+			break;
+		}
+
+		// Copy kernel-managed TCB to user provided pointer
+		*task = tcb_array[TID];
+
+		svc_args[0] = RTX_OK;
+		break;
+	case 7: /* osTaskInfo */
+		svc_args[0] = kernel_started ? current_tid : TID_NULL;
+		break;
     default: /* unknown SVC */
     	printf("SVC number %i\r\n", svc_number);
       break;
@@ -508,15 +525,17 @@ void osYield(void){
  * @return RTX_OK on success, RTX_ERR on failure
  */
 int osTaskInfo(task_t TID, TCB* task_copy) {
-    // Check TID validity
-    if (TID >= MAX_TASKS || tcb_used[TID] == 0) {
-        return RTX_ERR;
-    }
-
-    // Copy kernel-managed TCB to user provided pointer
-    *task_copy = tcb_array[TID];
-
-    return RTX_OK;
+	int result;
+	__asm volatile (
+		"mov r0, %1 \n"   // Pass tid as arg in r0 (becomes args[0])
+		"mov r1, %2 \n"   // r1 = task_copy
+		"svc #6 \n"       // Trigger SVC
+		"mov %0, r0 \n"   // Retrieve return value from r0
+		: "=r" (result)   // output
+		: "r" (TID), "r" (task_copy)      // inputs
+		: "r0", "r1", "memory"            // clobbered
+	);
+	return result;
 }
 
 /*
@@ -524,7 +543,15 @@ int osTaskInfo(task_t TID, TCB* task_copy) {
  * @return TID of the current task, or TID_NULL if kernel not started
  */
 task_t osGetTID(void) {
-    return kernel_started ? current_tid : TID_NULL;
+	int result;
+	__asm volatile (
+		"svc #7 \n"       // Trigger SVC
+		"mov %0, r0 \n"   // Retrieve return value from r0
+		: "=r" (result)   // output
+		:
+		: "r0", "memory"            // clobbered
+	);
+	return result;
 }
 
 /*
