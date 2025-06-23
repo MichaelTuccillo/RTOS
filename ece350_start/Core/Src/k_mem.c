@@ -37,7 +37,7 @@ DLLMem used_blocks;
  * @param size Size of memory to allocate in bytes.
  * @return Address of the start of the free block or NULL if not found. 
  */
-void* first_fit(size_t size) {
+void* first_fit(size_t size, size_t *actual_size) {
     DLLMemNode *current = free_blocks.head;
 
     // Traverse the free blocks list
@@ -75,7 +75,11 @@ void* first_fit(size_t size) {
                 current->data.size = size;
                 current->data.end_addr = address + size - 1;
                 current->next = new_node;
+                *actual_size = size;
             } // end of oversized block split
+            else {
+            	*actual_size = current->data.size;
+            }
 
             // Remove current block from free blocks
             if (current->prev) current->prev->next = current->next;
@@ -146,15 +150,16 @@ void* k_mem_alloc(size_t size) {
     }
 
     // Outsource DLL block search and free_blocks update
-    U32 address = (U32)first_fit(size);
+    size_t actual_size = 0;
+    U32 address = (U32)first_fit(size, &actual_size);
     if (!address) return NULL;
 
     // Copy metadata into allocated block
     MemMeta meta = {
         .is_free = 0,
-        .size = size,
+        .size = actual_size,
         .start_addr = (U32)(address), 
-        .end_addr = (U32)(address + size - 1),
+        .end_addr = (U32)(address + actual_size - 1),
         .owner_tid = current_tid,
         .code = 0xC1A0C0DE
     };
