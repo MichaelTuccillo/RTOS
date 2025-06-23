@@ -18,6 +18,7 @@ PendSV_Handler:
 
         MRS     R2, PSP
         STMDB   R2!, {R4-R11}
+
         STR		R2, [R0]
 
 	skip_save:

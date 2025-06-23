@@ -58,19 +58,20 @@ U32* get_current_task_stack_ptr(void) {
     return &tcb_array[current_tid].stack_ptr;
 }
 
+
 /**
  * @brief  Switches from main thread to another thread
  */
 void thread_switch(void) {
 	// Set stack pointer - note: uses ADDR_STACK_1 initialised in //?A
-	__asm("MOV SP, %0"				// %0 is arbitrary placeholder
+	__asm("MOV R0, %0"				// %0 is arbitrary placeholder
 		:							// No outputs
 		: "r" (ADDR_STACK_1)		// Input placeholder of register (r) type
 	);
 	// Pop stack - note: relies on values pushed in //?B
-	__asm("LDMIA SP!, {R4-R11}");
+	__asm("LDMIA R0!, {R4-R11}");
 	// Update PSP register (MSR = move special register)
-	__asm("MOV R0, SP");
+	//__asm("MOV R0, SP");
 	__asm("MSR PSP, R0");
 	// Return such that SP = PSP not MSP
 	// special value for LR: https://developer.arm.com/documentation/dui0646/c/The-Cortex-M7-Processor/Exception-model/Exception-entry-and-return (Table 2.15)
@@ -134,26 +135,30 @@ void init_stack(task_t tid, void (*task_fn)(void*), U32* stack_ptr) {
 }
 
 void schedule_next(void) {
-	if (current_tid != 0){
-		tcb_array[current_tid].state = READY;
-	}
+	TCB current_tcb = tcb_array[current_tid];
 
 	if (ready_tail == ready_head){
 		current_tid = 0;
 	}
 	else{
-		// Get current task
-		task_t current = ready_queue[ready_head];
-		// Move current to end of queue
-		ready_queue[ready_tail] = current;
-		ready_tail = (ready_tail + 1) % (MAX_TASKS-1);
-		tcb_array[current].state = RUNNING;
+		if (current_tcb.state == RUNNING){
+			current_tcb.state = READY;
+			// Move current to end of queue
+			ready_queue[ready_tail] = current_tid;
+			ready_tail = (ready_tail + 1) % (MAX_TASKS-1);
+		}
+
+		// Get next task
+		task_t next = ready_queue[ready_head];
+
+		tcb_array[next].state = RUNNING;
 		// Move head forward
 		ready_head = (ready_head + 1) % (MAX_TASKS-1);
 
-		current_tid = current;
+		current_tid = next;
 	}
 }
+
 
 /*
  * @brief  Allocates a stack for a task
@@ -431,8 +436,8 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		deallocate_stack(tcb_array[current_tid].stack_base, tcb_array[current_tid].stack_size);
 
 		// Mark TCB as unused
-		tcb_used[current_tid] = 0;
 		update_tcb(current_tid, DORMANT, null_task, 0, NULL, NULL);
+		tcb_used[current_tid] = 0;
 
 		// If task exit was successful, trigger PendSV to switch tasks
 		SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
@@ -493,9 +498,9 @@ int osCreateTask(TCB* task){
  * @brief  Voluntaily stops the current task and allows the scheduler to run
  * @return None
  */
-__attribute__((naked))
 void osYield(void){
 	__asm("SVC #4");
+	return;
 }
 
 /*
