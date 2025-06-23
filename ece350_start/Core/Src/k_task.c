@@ -479,16 +479,13 @@ int osKernelStart(void){
  * @return RTX_OK on success, RTX_ERR on failure
  */
 int osCreateTask(TCB* task){
-	static TCB task_shadow;
-	task_shadow = *task;
-
 	int result;
 	__asm volatile (
 		"mov r0, %1 \n"   // Pass task pointer as arg in r0 (becomes args[0])
 		"svc #2 \n"       // Trigger SVC
 		"mov %0, r0 \n"   // Retrieve return value from r0
 		: "=r" (result)   // output
-		: "r" (&task_shadow)      // input
+		: "r" (task)      // input
 		: "r0", "memory"            // clobbered
 	);
 	return result;
