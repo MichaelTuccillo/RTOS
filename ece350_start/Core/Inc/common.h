@@ -15,7 +15,7 @@
 /* Defines -------------------------------------------------------------------*/
 #define TID_NULL 0
 #define MAX_TASKS 16
-#define STACK_SIZE 0x200  // Increased to 2048 bytes to accommodate local variables (TCBs, etc.)
+#define STACK_SIZE 0x200
 #define DORMANT 0
 #define READY 1
 #define RUNNING 2

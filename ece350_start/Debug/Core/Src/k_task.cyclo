@@ -8,7 +8,7 @@
 ../Core/Src/k_task.c:138:6:schedule_next	3
 ../Core/Src/k_task.c:171:5:allocate_stack	6
 ../Core/Src/k_task.c:217:5:deallocate_stack	13
-../Core/Src/k_task.c:302:6:SVC_Handler_Main	24
+../Core/Src/k_task.c:302:6:SVC_Handler_Main	25
 ../Core/Src/k_task.c:480:6:osKernelInit	1
 ../Core/Src/k_task.c:488:5:osKernelStart	1
 ../Core/Src/k_task.c:498:5:osCreateTask	1

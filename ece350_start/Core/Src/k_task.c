@@ -374,7 +374,14 @@ void SVC_Handler_Main( unsigned int *svc_args )
     	TCB *task = (TCB *)svc_args[0];
 
     	// Ensure that stack size matches our requirements
-		if (task == NULL || task->stack_size < STACK_SIZE){
+		if (task == NULL || task->stack_size < STACK_SIZE || task->stack_size > (MAX_TASKS * STACK_SIZE)){
+			svc_args[0] = RTX_ERR;
+			break;
+		}
+
+		// Helpers to set up task
+		allocated = allocate_stack(task->stack_size, &stack_ptr, &stack_base);
+		if (allocated != RTX_OK) {
 			svc_args[0] = RTX_ERR;
 			break;
 		}
@@ -389,13 +396,6 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		}
 
 		task->tid = tid;
-
-		// Helpers to set up task
-		allocated = allocate_stack(task->stack_size, &stack_ptr, &stack_base);
-		if (allocated != RTX_OK) {
-			svc_args[0] = RTX_ERR;
-			break;
-		}
 
 		update_tcb(tid, READY, task->ptask, task->stack_size, (U32*)stack_base, stack_ptr);
 		init_stack(tid, task->ptask, stack_ptr);
