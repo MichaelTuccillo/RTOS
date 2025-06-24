@@ -11,6 +11,7 @@
 // ===========================================
 
 #include "k_task.h"
+#include "k_mem.h"
 #include "common.h"
 #include <stdio.h>
 #include "stm32f4xx.h"  // or the appropriate family for your chip
@@ -462,6 +463,17 @@ void SVC_Handler_Main( unsigned int *svc_args )
 	case 7: /* osTaskInfo */
 		svc_args[0] = kernel_started ? current_tid : TID_NULL;
 		break;
+	case 8: /*Alloc mem */
+		size_t size = (size_t)svc_args[0];
+		svc_args[0] = (U32)k_mem_alloc_runner(size);
+		break;
+	case 9:
+		void* ptr = (void*)svc_args[0];
+		svc_args[0] = k_mem_dealloc_runner(ptr);
+		break;
+	case 10:
+		svc_args[0] = k_mem_init_runner();
+		break;
     default: /* unknown SVC */
     	printf("SVC number %i\r\n", svc_number);
       break;
@@ -543,7 +555,7 @@ int osTaskInfo(task_t TID, TCB* task_copy) {
  * @return TID of the current task, or TID_NULL if kernel not started
  */
 task_t osGetTID(void) {
-	int result;
+	task_t result;
 	__asm volatile (
 		"svc #7 \n"       // Trigger SVC
 		"mov %0, r0 \n"   // Retrieve return value from r0

@@ -39,8 +39,11 @@ typedef struct DLLMemNode {
 
 // Memory management functions
 int k_mem_init();
+int k_mem_init_runner();
 void* k_mem_alloc(size_t size);
+void* k_mem_alloc_runner(size_t size);
 int k_mem_dealloc(void* ptr);
+int k_mem_dealloc_runner(void* ptr);
 int k_mem_count_extfrag(size_t size);
 
 

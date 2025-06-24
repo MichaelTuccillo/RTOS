@@ -1,5 +1,8 @@
 ../Core/Src/k_mem.c:40:7:first_fit	9
-../Core/Src/k_mem.c:107:5:k_mem_init	4
-../Core/Src/k_mem.c:143:7:k_mem_alloc	6
-../Core/Src/k_mem.c:186:5:k_mem_dealloc	18
-../Core/Src/k_mem.c:252:5:k_mem_count_extfrag	6
+../Core/Src/k_mem.c:103:5:k_mem_init_runner	4
+../Core/Src/k_mem.c:138:5:k_mem_init	1
+../Core/Src/k_mem.c:150:7:k_mem_alloc_runner	6
+../Core/Src/k_mem.c:193:7:k_mem_alloc	1
+../Core/Src/k_mem.c:207:5:k_mem_dealloc_runner	18
+../Core/Src/k_mem.c:272:5:k_mem_dealloc	1
+../Core/Src/k_mem.c:291:5:k_mem_count_extfrag	6

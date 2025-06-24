@@ -100,39 +100,89 @@ void* first_fit(size_t size, size_t *actual_size) {
 // OS API
 // ===========================================
 
+int k_mem_init_runner() {
+	// Check that not initialised and kernel has started
+	if (!(free_blocks.head == NULL && free_blocks.tail == NULL && initialized)) {
+		return RTX_ERR;
+	}
+
+	// Setup first node's metadata
+	U32 heap_size = ((U32)&_estack - (U32)&_Min_Stack_Size - (U32)&_img_end - 0x200);
+	MemMeta head_meta = {
+		.is_free = 1,
+		.size = heap_size,
+		.start_addr = (U32)((U32)&_img_end + 0x200),
+		.end_addr = (U32)((U32)&_img_end + 0x200 + heap_size - 1),
+		.owner_tid = TID_NULL,
+		.code = 0xC1A0C0DE
+	};
+
+	// Overwrite start of heap
+	DLLMemNode *free_node = (DLLMemNode*)((U32)&_img_end+0x200);
+	free_node->next = NULL;
+	free_node->prev = NULL;
+	free_node->data = head_meta;
+
+	// Update memory management structures
+	free_blocks.head = free_node;
+	free_blocks.tail = free_node;
+	mem_init = 1;
+
+	return RTX_OK;
+}
+
 /*
  * @brief Allocates heap and inits metadata for memory management.
  * @return RTX_OK or RTX_ERR if called multiple times/before kernel init.
  */
 int k_mem_init() {
-    // Check that not initialised and kernel has started
-    if (!(free_blocks.head == NULL && free_blocks.tail == NULL && initialized)) {
-        return RTX_ERR;
-    }
+	int result;
+	__asm volatile (
+		"svc #10 \n"       // Trigger SVC
+		"mov %0, r0 \n"   // Retrieve return value from r0
+		: "=r" (result)   // output
+		:
+		: "r0", "memory"            // clobbered
+	);
+	return result;
+}
 
-    // Setup first node's metadata
-    U32 heap_size = ((U32)&_estack - (U32)&_Min_Stack_Size - (U32)&_img_end - 0x200);
-    MemMeta head_meta = {
-        .is_free = 1,
-        .size = heap_size,
-        .start_addr = (U32)((U32)&_img_end + 0x200), 
-        .end_addr = (U32)((U32)&_img_end + 0x200 + heap_size - 1),
-        .owner_tid = TID_NULL,
-        .code = 0xC1A0C0DE
-    };
+void* k_mem_alloc_runner(size_t size) {
+	// Validation
+	U32 heap_size = ((U32)&_estack - (U32)&_Min_Stack_Size - (U32)&_img_end - 0x200);
+	size = (size + sizeof(DLLMemNode) + 3) & ~0x3;      // Align to 4 bytes
 
-    // Overwrite start of heap
-    DLLMemNode *free_node = (DLLMemNode*)((U32)&_img_end+0x200);
-    free_node->next = NULL;
-    free_node->prev = NULL;
-    free_node->data = head_meta;
+	if (!mem_init || size == 0 || size > heap_size) {
+		return NULL;
+	}
 
-    // Update memory management structures
-    free_blocks.head = free_node;
-    free_blocks.tail = free_node;
-    mem_init = 1;
+	// Outsource DLL block search and free_blocks update
+	size_t actual_size = 0;
+	U32 address = (U32)first_fit(size, &actual_size);
+	if (!address) return NULL;
 
-    return RTX_OK;
+	// Copy metadata into allocated block
+	MemMeta meta = {
+		.is_free = 0,
+		.size = actual_size,
+		.start_addr = (U32)(address),
+		.end_addr = (U32)(address + actual_size - 1),
+		.owner_tid = current_tid,
+		.code = 0xC1A0C0DE
+	};
+
+	// Update used_blocks control structure
+	DLLMemNode *used_node = (DLLMemNode*)(address);
+	used_node->next = NULL;
+	used_node->prev = used_blocks.tail;
+	used_node->data = meta;
+
+	if (used_blocks.tail) used_blocks.tail->next = used_node;
+	else used_blocks.head = used_node;                  // First node
+	used_blocks.tail = used_node;
+
+	// Usable memory after metadata
+	return (void*)(address + sizeof(DLLMemNode));
 }
 
 /*
@@ -141,41 +191,77 @@ int k_mem_init() {
  * @return start of usable memory (after metadata) or NULL on failure.
  */
 void* k_mem_alloc(size_t size) {
-    // Validation
-    U32 heap_size = ((U32)&_estack - (U32)&_Min_Stack_Size - (U32)&_img_end - 0x200);
-    size = (size + sizeof(DLLMemNode) + 3) & ~0x3;      // Align to 4 bytes
+	void* result;
+	__asm volatile (
+		"mov r0, %1 \n"   // Pass task pointer as arg in r0 (becomes args[0])
+		"svc #8 \n"       // Trigger SVC
+		"mov %0, r0 \n"   // Retrieve return value from r0
+		: "=r" (result)   // output
+		: "r" (size)      // input
+		: "r0", "memory"            // clobbered
+	);
+	return (void*)result;
+}
 
-    if (!mem_init || size == 0 || size > heap_size) {
-        return NULL;
-    }
 
-    // Outsource DLL block search and free_blocks update
-    size_t actual_size = 0;
-    U32 address = (U32)first_fit(size, &actual_size);
-    if (!address) return NULL;
+int k_mem_dealloc_runner(void* ptr) {
+	// Validation
+	if (ptr == NULL) return RTX_OK;
+	if (!mem_init) return RTX_ERR;
 
-    // Copy metadata into allocated block
-    MemMeta meta = {
-        .is_free = 0,
-        .size = actual_size,
-        .start_addr = (U32)(address), 
-        .end_addr = (U32)(address + actual_size - 1),
-        .owner_tid = current_tid,
-        .code = 0xC1A0C0DE
-    };
+	DLLMemNode *node = (DLLMemNode*)((U32)ptr - sizeof(DLLMemNode));
+	MemMeta *meta = &(node->data);
+	if (meta->code != 0xC1A0C0DE || meta->owner_tid != current_tid || meta->is_free) {
+		return RTX_ERR;  // Invalid metadata
+	}
 
-    // Update used_blocks control structure
-    DLLMemNode *used_node = (DLLMemNode*)(address);
-    used_node->next = NULL;
-    used_node->prev = used_blocks.tail;
-    used_node->data = meta;
+	// Remove node from used_blocks
+	if (node->prev) node->prev->next = node->next;
+	else used_blocks.head = node->next;                 // First node
+	if (node->next) node->next->prev = node->prev;
+	else used_blocks.tail = node->prev;                 // Last node
 
-    if (used_blocks.tail) used_blocks.tail->next = used_node;
-    else used_blocks.head = used_node;                  // First node
-    used_blocks.tail = used_node;           
+	node->data.is_free = 1;
+	node->data.owner_tid = TID_NULL;
+	node->data.code = 0xC1A0C0DE;
 
-    // Usable memory after metadata
-    return (void*)(address + sizeof(DLLMemNode));
+	// Add node to free_blocks, coalesce if possible (with next then previous)
+	DLLMemNode *current = free_blocks.head;
+	DLLMemNode *prev = NULL;
+	while (current != NULL && current->data.start_addr < meta->start_addr) {
+		prev = current;
+		current = current->next;
+	}
+
+	// Insert node in free_blocks
+	node->next = current;
+	node->prev = prev;
+
+	if (prev) prev->next = node;
+	else free_blocks.head = node;                       // First node
+
+	if (current) current->prev = node;
+	else free_blocks.tail = node;                       // Last node
+
+	// Coalesce with next node if possible
+	if (node->next && node->next->data.start_addr == meta->end_addr + 1) {
+		node->data.size += node->next->data.size;
+		node->data.end_addr = node->next->data.end_addr;
+		node->next = node->next->next;
+		if (node->next) node->next->prev = node;
+		else free_blocks.tail = node;                   // Last node
+	}
+
+	// Coalesce with previous node if possible
+	if (prev && prev->data.end_addr + 1 == meta->start_addr) {
+		prev->data.size += node->data.size;
+		prev->data.end_addr = node->data.end_addr;
+		prev->next = node->next;
+		if (node->next) node->next->prev = prev;
+		else free_blocks.tail = prev;                   // Last node
+	}
+
+	return RTX_OK;
 }
 
 /*
@@ -184,63 +270,16 @@ void* k_mem_alloc(size_t size) {
  * @return RTX_OK on success, RTX_ERR on failure.
  */
 int k_mem_dealloc(void* ptr) {
-    // Validation
-    if (ptr == NULL) return RTX_OK;
-    if (!mem_init) return RTX_ERR;
-
-    DLLMemNode *node = (DLLMemNode*)((U32)ptr - sizeof(DLLMemNode));
-    MemMeta *meta = &(node->data);
-    if (meta->code != 0xC1A0C0DE || meta->owner_tid != current_tid || meta->is_free) {
-        return RTX_ERR;  // Invalid metadata
-    }
-
-    // Remove node from used_blocks
-    if (node->prev) node->prev->next = node->next;
-    else used_blocks.head = node->next;                 // First node
-    if (node->next) node->next->prev = node->prev;
-    else used_blocks.tail = node->prev;                 // Last node
-
-    node->data.is_free = 1;
-    node->data.owner_tid = TID_NULL;
-    node->data.code = 0xC1A0C0DE;  
-    
-    // Add node to free_blocks, coalesce if possible (with next then previous)
-    DLLMemNode *current = free_blocks.head;
-    DLLMemNode *prev = NULL;
-    while (current != NULL && current->data.start_addr < meta->start_addr) {
-        prev = current;
-        current = current->next;
-    }
-
-    // Insert node in free_blocks
-    node->next = current;
-    node->prev = prev;
-
-    if (prev) prev->next = node;
-    else free_blocks.head = node;                       // First node
-
-    if (current) current->prev = node;
-    else free_blocks.tail = node;                       // Last node
-
-    // Coalesce with next node if possible
-    if (node->next && node->next->data.start_addr == meta->end_addr + 1) {
-        node->data.size += node->next->data.size;
-        node->data.end_addr = node->next->data.end_addr;
-        node->next = node->next->next;
-        if (node->next) node->next->prev = node;
-        else free_blocks.tail = node;                   // Last node
-    }
-
-    // Coalesce with previous node if possible
-    if (prev && prev->data.end_addr + 1 == meta->start_addr) {
-        prev->data.size += node->data.size;
-        prev->data.end_addr = node->data.end_addr;
-        prev->next = node->next;
-        if (node->next) node->next->prev = prev;
-        else free_blocks.tail = prev;                   // Last node
-    }
-
-    return RTX_OK;  
+	int result;
+	__asm volatile (
+		"mov r0, %1 \n"   // Pass task pointer as arg in r0 (becomes args[0])
+		"svc #9 \n"       // Trigger SVC
+		"mov %0, r0 \n"   // Retrieve return value from r0
+		: "=r" (result)   // output
+		: "r" (ptr)      // input
+		: "r0", "memory"            // clobbered
+	);
+	return result;
 }
 
 
