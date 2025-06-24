@@ -7,15 +7,8 @@
 int i_test = 0;
 
 void Task1(void *) {
-	i_test++;
+	printf("Task %d\r\n", i_test);
 	osYield();
-
-	//instead of a while loop, keep recreating itself and exiting
-	TCB st_mytask;
-	st_mytask.ptask = &Task1;
-	st_mytask.stack_size = 0x400;
-	osCreateTask(&st_mytask);
-	osTaskExit();
 }
 
 void Task2(void *) {
@@ -41,13 +34,12 @@ int main(void) {
   osKernelInit();
 
   TCB st_mytask;
-  st_mytask.stack_size = 0xffffffffffffffff;
+  st_mytask.stack_size = 0x200;
 
-  st_mytask.ptask = &Task1;
-  osCreateTask(&st_mytask);
-
-  st_mytask.ptask = &Task2;
-  osCreateTask(&st_mytask);
+  for (int i = 0; i < MAX_TASKS; i++){
+	  st_mytask.ptask = &Task1;
+	  osCreateTask(&st_mytask);
+  }
 
   osKernelStart();
 

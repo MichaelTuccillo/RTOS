@@ -25,7 +25,7 @@ U8 tcb_used[MAX_TASKS];
 task_t current_tid = TID_NULL;
 
 // Ready queue management
-task_t ready_queue[MAX_TASKS-1];
+task_t ready_queue[MAX_TASKS+5];
 int ready_head, ready_tail;
 
 // Memory management
@@ -146,7 +146,7 @@ void schedule_next(void) {
 			current_tcb.state = READY;
 			// Move current to end of queue
 			ready_queue[ready_tail] = current_tid;
-			ready_tail = (ready_tail + 1) % (MAX_TASKS-1);
+			ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
 		}
 
 		// Get next task
@@ -154,7 +154,7 @@ void schedule_next(void) {
 
 		tcb_array[next].state = RUNNING;
 		// Move head forward
-		ready_head = (ready_head + 1) % (MAX_TASKS-1);
+		ready_head = (ready_head + 1) % (MAX_TASKS+5);
 
 		current_tid = next;
 	}
@@ -402,7 +402,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 
 		// Add task to ready queue
 		ready_queue[ready_tail] = tid;
-		ready_tail = (ready_tail + 1) % (MAX_TASKS-1);
+		ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
 
 		// Return success code
 		svc_args[0] = RTX_OK;
