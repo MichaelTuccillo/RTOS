@@ -36,11 +36,11 @@ int main(void) {
 
   TCB st_mytask;
   st_mytask.stack_size = 0x200;
+  st_mytask.ptask = &Task1;
+  osCreateTask(&st_mytask);
 
-  for (int i = 0; i < MAX_TASKS; i++){
-	  st_mytask.ptask = &Task1;
-	  osCreateTask(&st_mytask);
-  }
+  st_mytask.ptask = &Task2;
+  osCreateTask(&st_mytask);
 
   osKernelStart();
 
