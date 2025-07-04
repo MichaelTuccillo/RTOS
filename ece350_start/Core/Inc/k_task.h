@@ -13,6 +13,9 @@
 #include <stdint.h>
 #include "common.h"
 
+#define SHPR2 (*((volatile uint32_t*)0xE000ED1C))//SVC is bits 31-28
+#define SHPR3 (*((volatile uint32_t*)0xE000ED20))//SysTick is bits 31-28, and PendSV is bits 23-20
+
 /* Declarations --------------------------------------------------------------*/
 void SVC_Handler_Main(unsigned int *svc_args);
 void PendSV_Handler_Main(void);

@@ -90,8 +90,10 @@ void thread_switch(void) {
  * @argval stack_size - Size of the stack for the task
  * @argval stack_base - Pointer to the base of the stack
  * @argval stack_ptr - Pointer to the top of the stack
+ * @argval time_remaining - number of ms till task deadline
+ * @argval time_slice - initial task deadline
  */
-void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args), U16 stack_size, U32* stack_base, U32* stack_ptr) {
+void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args), U16 stack_size, U32* stack_base, U32* stack_ptr, U16 time_remaining, U16 time_slice) {
 	tcb_array[tid].tid = tid;
 	tcb_array[tid].state = task_state;
 	tcb_array[tid].ptask = task_fn;
@@ -99,6 +101,8 @@ void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args), U16 sta
 	tcb_array[tid].stack_base = (U32)stack_base;
 	tcb_array[tid].stack_ptr = (U32)stack_ptr;
 	tcb_array[tid].stack_high = (U32)stack_base + stack_size; // Calculate stack high address
+	tcb_array[tid].time_remaining = time_remaining;
+	tcb_array[tid].time_slice = time_slice;
 	tcb_used[tid] = 1;
 }
 
@@ -157,6 +161,9 @@ void schedule_next(void) {
 
 		current_tid = next;
 	}
+
+	// Reset time remaining on task to be swapped in
+	tcb_array[current_tid].time_remaining = tcb_array[current_tid].time_slice;
 }
 
 
@@ -355,7 +362,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 			break;
 		}
 
-		update_tcb(TID_NULL, READY, null_task, STACK_SIZE, (U32*)stack_base, stack_ptr);
+		update_tcb(TID_NULL, READY, null_task, STACK_SIZE, (U32*)stack_base, stack_ptr, DEAD_DFLT, DEAD_DFLT);
 		init_stack(TID_NULL, null_task, stack_ptr);
 
 		current_tid = 0;
@@ -366,6 +373,11 @@ void SVC_Handler_Main( unsigned int *svc_args )
 
 		// Flag for kernel being initialized
 		initialized = 1;
+
+		// Configure interrupt priorities
+		SHPR3 = (SHPR3 & ~(0xFFU << 24)) | (0xF0U << 24);//SysTick is lowest priority (highest number)
+		SHPR3 = (SHPR3 & ~(0xFFU << 16)) | (0xE0U << 16);//PendSV is in the middle
+		SHPR2 = (SHPR2 & ~(0xFFU << 24)) | (0xD0U << 24);//SVC is highest priority (lowest number)
 
     	break;
     case 2:  /* Create task */
@@ -396,7 +408,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 			break;
 		}
 
-		update_tcb(tid, READY, task->ptask, task->stack_size, (U32*)stack_base, stack_ptr);
+		update_tcb(tid, READY, task->ptask, task->stack_size, (U32*)stack_base, stack_ptr, DEAD_DFLT, DEAD_DFLT);
 		init_stack(tid, task->ptask, stack_ptr);
 
 		// Add task to ready queue
@@ -436,7 +448,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		deallocate_stack(tcb_array[current_tid].stack_base, tcb_array[current_tid].stack_size);
 
 		// Mark TCB as unused
-		update_tcb(current_tid, DORMANT, null_task, 0, NULL, NULL);
+		update_tcb(current_tid, DORMANT, null_task, 0, NULL, NULL, DEAD_DFLT, DEAD_DFLT);
 		tcb_used[current_tid] = 0;
 
 		// If task exit was successful, trigger PendSV to switch tasks

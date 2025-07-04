@@ -23,6 +23,8 @@
 #include "stm32f4xx_it.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "k_task.h"
+#include "common.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -32,6 +34,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+extern TCB tcb_array[MAX_TASKS];
+extern task_t current_tid;
+extern int kernel_started;
 
 /* USER CODE END PD */
 
@@ -42,7 +47,7 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN PV */
-
+extern
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -188,6 +193,13 @@ void SysTick_Handler(void)
   /* USER CODE END SysTick_IRQn 0 */
   HAL_IncTick();
   /* USER CODE BEGIN SysTick_IRQn 1 */
+  if (kernel_started) {
+	  if (tcb_array[current_tid].time_remaining > 0) {
+		  --tcb_array[current_tid].time_remaining;
+	  } else {
+		  SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
+	  }
+  }
 
   /* USER CODE END SysTick_IRQn 1 */
 }

@@ -19,6 +19,8 @@
 #define DORMANT 0
 #define READY 1
 #define RUNNING 2
+#define SLEEPING 3
+#define DEAD_DFLT 5
 
 // Types
 typedef unsigned int U32;
@@ -36,6 +38,8 @@ typedef struct task_control_block {
     // Add fields like priority, next pointer for qeues, etc.
     U32 stack_ptr;
     U32 stack_base;
+    U16 time_remaining;			// 0 to time_slice
+    U16 time_slice;				// configured task deadline
 } TCB;
 
 // Stack allocation (memry pool and free space)
