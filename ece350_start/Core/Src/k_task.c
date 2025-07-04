@@ -26,8 +26,8 @@ U8 tcb_used[MAX_TASKS];
 task_t current_tid = TID_NULL;
 
 // Ready queue management
-task_t ready_queue[MAX_TASKS+5];
-int ready_head, ready_tail;
+//task_t ready_queue[MAX_TASKS+5];
+//int ready_head, ready_tail;
 
 // Memory management
 U8 pool_data[MAX_TASKS * STACK_SIZE] __attribute__((aligned(8)));
@@ -143,25 +143,51 @@ void init_stack(task_t tid, void (*task_fn)(void*), U32* stack_ptr) {
 void schedule_next(void) {
 	TCB current_tcb = tcb_array[current_tid];
 
-	if (ready_tail == ready_head){
+	// Reset time for current task if deadline expired (pre-emption just occurred)
+	if (tcb_array[current_tid].time_remaining == 0)
+		tcb_array[current_tid].time_remaining = tcb_array[current_tid].time_slice;
+
+	// If no tasks, go to null task (equivalent: tcb_used[0] and no other tcb_used
+	U8 rest_free = (U8)0;
+	for (U8 i = 1; i < MAX_TASKS; ++i) {
+		rest_free = rest_free | tcb_used[(U32)i];
+	}
+
+	if (tcb_used[0] && !rest_free){
 		current_tid = 0;
 	}
 	else{
+		// Move current TCB into ready state
 		if (current_tcb.state == RUNNING){
 			current_tcb.state = READY;
 			// Move current to end of queue
-			ready_queue[ready_tail] = current_tid;
-			ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
+			//ready_queue[ready_tail] = current_tid;
+			//ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
 		}
 
 		// Get next task
-		task_t next = ready_queue[ready_head];
+		int earliest_idx = -1;
+		for (int i = MAX_TASKS - 1; i > 0; --i) {
+			if (!tcb_used[i]) continue;
 
-		tcb_array[next].state = RUNNING;
+			if (
+					earliest_idx == -1 ||
+					tcb_array[earliest_idx].time_remaining >= tcb_array[i].time_remaining
+			   )
+				earliest_idx = i;
+		}
+
+		//task_t next = ready_queue[ready_head];
+
+		// Set new task to running
+		//tcb_array[next].state = RUNNING;
 		// Move head forward
-		ready_head = (ready_head + 1) % (MAX_TASKS+5);
+		//ready_head = (ready_head + 1) % (MAX_TASKS+5);
+		// Update current TID
+		//current_tid = next;
 
-		current_tid = next;
+		tcb_array[earliest_idx].state = RUNNING;
+		current_tid = earliest_idx;
 	}
 
 	// Reset time remaining on task to be swapped in
@@ -370,8 +396,8 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		current_tid = 0;
 
 		// Ready queue is empty
-		ready_head = 0;
-		ready_tail = 0;
+		//ready_head = 0;
+		//ready_tail = 0;
 
 		// Flag for kernel being initialized
 		initialized = 1;
@@ -410,12 +436,13 @@ void SVC_Handler_Main( unsigned int *svc_args )
 
 		task->tid = tid;
 
-		update_tcb(tid, READY, task->ptask, task->stack_size, (U32*)stack_base, stack_ptr, DEAD_DFLT, DEAD_DFLT);
+		update_tcb(tid, READY, task->ptask, task->stack_size, (U32*)stack_base, stack_ptr, task->time_slice, task->time_slice);
 		init_stack(tid, task->ptask, stack_ptr);
 
 		// Add task to ready queue
-		ready_queue[ready_tail] = tid;
-		ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
+		//ready_queue[ready_tail] = tid;
+		//ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
+		schedule_next();
 
 		// Return success code
 		svc_args[0] = RTX_OK;
@@ -428,14 +455,17 @@ void SVC_Handler_Main( unsigned int *svc_args )
 
     	// So above condition will fail if SVC 3 called again
     	initialized ++;
-    	kernel_started = 1;
 
     	schedule_next();
     	ADDR_STACK_1 = (uint32_t*)(tcb_array[current_tid].stack_ptr);
 
     	thread_switch();
+    	kernel_started = 1;
     	break;
     case 4: /* OS Yield */
+    	// Always reset deadline on osYield
+    	tcb_array[current_tid].time_remaining = tcb_array[current_tid].time_slice;
+
     	// Trigger PendSV interrupt to context switch
     	SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
     	break;
@@ -517,9 +547,13 @@ int osKernelStart(void){
 /*
  * @brief  Creates a task and adds it to the ready queue
  * @param task - Pointer to a TCB structure with task info
+ * @warn default creates deadline of 5 ms. Use osCreateDeadlineTask for custom deadline
  * @return RTX_OK on success, RTX_ERR on failure
  */
 int osCreateTask(TCB* task){
+	task->time_slice = DEAD_DFLT;
+	task->time_remaining = DEAD_DFLT;
+
 	int result;
 	__asm volatile (
 		"mov r0, %1 \n"   // Pass task pointer as arg in r0 (becomes args[0])

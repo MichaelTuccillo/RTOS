@@ -35,6 +35,7 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 extern TCB tcb_array[MAX_TASKS];
+extern U8 tcb_used[MAX_TASKS];
 extern task_t current_tid;
 extern int kernel_started;
 
@@ -193,9 +194,13 @@ void SysTick_Handler(void)
   HAL_IncTick();
   /* USER CODE BEGIN SysTick_IRQn 1 */
   if (kernel_started) {
-	  if (tcb_array[current_tid].time_remaining > 0) {
-		  --tcb_array[current_tid].time_remaining;
-	  } else {
+	  for (int i = 0; i < MAX_TASKS; ++i) {
+		  if (tcb_used[i] && tcb_array[i].time_remaining > 0) {
+			  --tcb_array[i].time_remaining;
+		  }
+	  }
+
+	  if (tcb_array[current_tid].time_remaining == 0) {
 		  SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
 	  }
   }
