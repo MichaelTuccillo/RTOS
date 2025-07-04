@@ -7,13 +7,14 @@
 int i_test = 0;
 
 void Task1(void *) {
-	printf("Task %d\r\n", i_test);
-	osYield();
+	while(1){
+		printf("Task 1\r\n");
+	}
 }
 
 void Task2(void *) {
 	while(1){
-		printf("Back to you %d\r\n",i_test);
+		printf("Task 2\r\n");
 		osYield();
 	}
 }
