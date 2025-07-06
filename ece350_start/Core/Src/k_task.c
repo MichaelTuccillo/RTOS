@@ -141,6 +141,12 @@ void init_stack(task_t tid, void (*task_fn)(void*), U32* stack_ptr) {
 }
 
 void schedule_next(void) {
+	// if kernel not started, just go to null task
+	if (kernel_started == 0) {
+		current_tid = 0;
+		return;
+	}
+
 	TCB current_tcb = tcb_array[current_tid];
 
 	// Reset time for current task if deadline expired (pre-emption just occurred)
@@ -155,11 +161,10 @@ void schedule_next(void) {
 
 	if (tcb_used[0] && !rest_free){
 		current_tid = 0;
-	}
-	else{
+	} else {
 		// Move current TCB into ready state
-		if (current_tcb.state == RUNNING){
-			current_tcb.state = READY;
+		if (tcb_array[current_tid].state == RUNNING){
+			tcb_array[current_tid].state = READY;
 			// Move current to end of queue
 			//ready_queue[ready_tail] = current_tid;
 			//ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
@@ -190,8 +195,10 @@ void schedule_next(void) {
 		current_tid = earliest_idx;
 	}
 
-	// Reset time remaining on task to be swapped in
-	tcb_array[current_tid].time_remaining = tcb_array[current_tid].time_slice;
+	// Reset deadline only if the chosen task's time has expired
+	if (tcb_array[current_tid].time_remaining == 0) {
+		tcb_array[current_tid].time_remaining = tcb_array[current_tid].time_slice;
+	}
 }
 
 
@@ -459,8 +466,8 @@ void SVC_Handler_Main( unsigned int *svc_args )
     	schedule_next();
     	ADDR_STACK_1 = (uint32_t*)(tcb_array[current_tid].stack_ptr);
 
-    	thread_switch();
     	kernel_started = 1;
+    	thread_switch();
     	break;
     case 4: /* OS Yield */
     	// Always reset deadline on osYield

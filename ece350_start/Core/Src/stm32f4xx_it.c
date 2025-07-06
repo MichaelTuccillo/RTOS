@@ -25,6 +25,7 @@
 /* USER CODE BEGIN Includes */
 #include "k_task.h"
 #include "common.h"
+#include "core_cm4.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -194,7 +195,7 @@ void SysTick_Handler(void)
   HAL_IncTick();
   /* USER CODE BEGIN SysTick_IRQn 1 */
   if (kernel_started) {
-	  for (int i = 0; i < MAX_TASKS; ++i) {
+	  for (int i = 1; i < MAX_TASKS; ++i) { // skip null task
 		  if (tcb_used[i] && tcb_array[i].time_remaining > 0) {
 			  --tcb_array[i].time_remaining;
 		  }

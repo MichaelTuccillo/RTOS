@@ -8,7 +8,7 @@ int i_test = 0;
 
 void Task1(void *) {
 	while(1){
-		printf("Task 1\r\n");
+		 printf("Task 1\r\n");
 	}
 }
 
