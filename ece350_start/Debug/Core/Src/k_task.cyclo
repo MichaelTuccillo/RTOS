@@ -9,10 +9,10 @@
 ../Core/Src/k_task.c:210:5:allocate_stack	3
 ../Core/Src/k_task.c:240:5:deallocate_stack	4
 ../Core/Src/k_task.c:272:6:SVC_Handler_Main	27
-../Core/Src/k_task.c:448:6:osKernelInit	1
-../Core/Src/k_task.c:456:5:osKernelStart	1
-../Core/Src/k_task.c:467:5:osCreateTask	1
-../Core/Src/k_task.c:488:6:osYield	1
-../Core/Src/k_task.c:499:5:osTaskInfo	1
-../Core/Src/k_task.c:517:8:osGetTID	1
-../Core/Src/k_task.c:533:5:osTaskExit	1
+../Core/Src/k_task.c:451:6:osKernelInit	1
+../Core/Src/k_task.c:459:5:osKernelStart	1
+../Core/Src/k_task.c:470:5:osCreateTask	1
+../Core/Src/k_task.c:491:6:osYield	1
+../Core/Src/k_task.c:502:5:osTaskInfo	1
+../Core/Src/k_task.c:520:8:osGetTID	1
+../Core/Src/k_task.c:536:5:osTaskExit	1

@@ -9,10 +9,10 @@
 ../Core/Src/k_task.c:210:5:allocate_stack	40	static
 ../Core/Src/k_task.c:240:5:deallocate_stack	40	static
 ../Core/Src/k_task.c:272:6:SVC_Handler_Main	96	static,ignoring_inline_asm
-../Core/Src/k_task.c:448:6:osKernelInit	4	static,ignoring_inline_asm
-../Core/Src/k_task.c:456:5:osKernelStart	4	static,ignoring_inline_asm
-../Core/Src/k_task.c:467:5:osCreateTask	24	static,ignoring_inline_asm
-../Core/Src/k_task.c:488:6:osYield	4	static,ignoring_inline_asm
-../Core/Src/k_task.c:499:5:osTaskInfo	24	static,ignoring_inline_asm
-../Core/Src/k_task.c:517:8:osGetTID	16	static,ignoring_inline_asm
-../Core/Src/k_task.c:533:5:osTaskExit	4	static,ignoring_inline_asm
+../Core/Src/k_task.c:451:6:osKernelInit	4	static,ignoring_inline_asm
+../Core/Src/k_task.c:459:5:osKernelStart	4	static,ignoring_inline_asm
+../Core/Src/k_task.c:470:5:osCreateTask	24	static,ignoring_inline_asm
+../Core/Src/k_task.c:491:6:osYield	4	static,ignoring_inline_asm
+../Core/Src/k_task.c:502:5:osTaskInfo	24	static,ignoring_inline_asm
+../Core/Src/k_task.c:520:8:osGetTID	16	static,ignoring_inline_asm
+../Core/Src/k_task.c:536:5:osTaskExit	4	static,ignoring_inline_asm

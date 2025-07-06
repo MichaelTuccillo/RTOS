@@ -373,6 +373,9 @@ void SVC_Handler_Main( unsigned int *svc_args )
     	schedule_next();
     	ADDR_STACK_1 = (uint32_t*)(tcb_array[current_tid].stack_ptr);
 
+    	// Reset SysTick timer for fresh 1ms countdown
+    	SysTick->VAL = 0UL;
+    	
     	kernel_started = 1;
     	thread_switch();
     	break;
