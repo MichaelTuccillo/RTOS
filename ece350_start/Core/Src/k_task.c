@@ -29,11 +29,9 @@ task_t current_tid = TID_NULL;
 //task_t ready_queue[MAX_TASKS+5];
 //int ready_head, ready_tail;
 
-// Memory management
-U8 pool_data[MAX_TASKS * STACK_SIZE] __attribute__((aligned(8)));
-FreeSpace free_space[MAX_TASKS];
-U8 free_node_valid[MAX_TASKS];
-MemoryPool mem_pool;
+// Memory management - NOW USING DYNAMIC ALLOCATION
+// Previous static pool system removed in favor of k_mem_alloc/k_mem_dealloc
+// This provides better memory efficiency by only allocating stack memory when tasks are created
 
 // Kenrel management
 int initialized = 0;
@@ -203,132 +201,63 @@ void schedule_next(void) {
 
 
 /*
- * @brief  Allocates a stack for a task
- * @param size - Pointer to the size of the stack
- * @param ptr - Pointer to the stack pointer
- * @param base - Pointer to the base of the stack
+ * @brief  Allocates a stack for a task using dynamic memory allocation
+ * @param size -Pointer to the size of the stack in bytes
+ * @param ptr - Pointer to store the stack pointer (top of stack)
+ * @param base - Pointer to store the base address of the stack
  * @return RTX_OK on success, RTX_ERR on failure
  */
 int allocate_stack(U16 size, U32** ptr, U32* base) {
-	// Validate size to be byte aligned (by remoivng LSBs)
-	U16 aligned_size = (size+7) & ~0x7;		// +7 to round up
+	// Validate size - ensure it's at least minimum and 8-byte aligned
+	U16 aligned_size = (size + 7) & ~0x7;		// Round up to 8-byte boundary
 
-	int curr = mem_pool.head;				// idx to current node in free space linked list
-	int prev = -1;							// idx to previous node in free space linked list
-
-	while (curr != -1) {
-		if (free_node_valid[curr] && free_space[curr].size >= aligned_size) {
-			// Update outputs
-			*base = free_space[curr].start;
-			*ptr = (U32*)( free_space[curr].start + aligned_size );
-
-			// Update memory management
-
-			// If free space is exactly necessary size, update linked list
-			if (free_space[curr].size == aligned_size) {
-				free_node_valid[curr] = 0;
-				// If first node, update head
-				if (prev == -1) mem_pool.head = free_space[curr].next;
-				// If intermediate node, bpyass node
-				else free_space[prev].next = free_space[curr].next;
-
-			// Else if more free space than necessary size, shrink space
-			} else {
-				free_space[curr].start += aligned_size; // Move start pointer forward
-				free_space[curr].size -= aligned_size;  // Reduce size of this free space
-			}
-
-			return RTX_OK; // Successfully allocated stack
-		}
-
-		prev = curr;					   // Update previous node
-		curr = free_space[curr].next; // Move to next node in linked list
+	// Use dynamic memory allocation from the heap
+	void* allocated_memory = k_mem_alloc_runner(aligned_size);
+	
+	if (allocated_memory == NULL) {
+		return RTX_ERR; // Allocation failed
 	}
 
-   	return RTX_ERR; // No space found
+	// Set up the stack pointers
+	*base = (U32)allocated_memory;				// Base points to start of allocated memory
+	*ptr = (U32*)((U32)allocated_memory + aligned_size);	// Stack pointer points to top (grows downward)
+
+	// Initialize the allocated memory to zero for safety
+	U8* mem_ptr = (U8*)allocated_memory;
+	for (U16 i = 0; i < aligned_size; i++) {
+		mem_ptr[i] = 0;
+	}
+
+	return RTX_OK; // Successfully allocated stack
 }
 
 /*
- * @brief    Deallocates a stack and handles coalescing
+ * @brief    Deallocates a stack using dynamic memory deallocation
  * @param   base - Base address of the allocated stack
- * @param   size - Size of the stack in bytes
+ * @param   size - Size of the stack in bytes (unused but kept for API compatibility)
  * @return   RTX_OK on success, RTX_ERR on failure
- * @CITATION I got the steps to implement coalescing from Anthropic's Claude
  */
 int deallocate_stack(U32 base, U16 size) {
-	U16 aligned_size = (size + 7) & ~7;
-
-	// 1. Update free space book-keeping
-
-	// Find node that will take up deallocated space
-	int new_node = -1;
-	for (int i = 0; i < MAX_TASKS; ++i) {
-		if (!free_node_valid[i]) {
-			new_node = i;
-			break;
-		}
-	}
-	if (new_node == -1) return RTX_ERR; // No free space node available (something v. wrong)
-
-	// Update new node with deallocated space
-	free_node_valid[new_node] = 1;
-	free_space[new_node].start = base;
-	free_space[new_node].size = aligned_size;
-	free_space[new_node].next = -1;		// need to fix next
-
-	// 2. Insert new node into the free space linked list
-
-	// Find where new node ought to be spaicallly
-	int curr = mem_pool.head;
-	int prev = -1;
-
-	while (curr != -1 && free_space[curr].start < base) {
-		prev = curr;
-		curr = free_space[curr].next;
+	// Validate input
+	if (base == 0) {
+		return RTX_ERR; // Invalid base address
 	}
 
-	// Add new node to the linked list (either to the head or in the middle)
-	if (prev == -1) {
-		free_space[new_node].next = mem_pool.head;
-		mem_pool.head = new_node;
-	} else {
-		free_space[new_node].next = curr;
-		free_space[prev].next = new_node;
-	}
+	// Use dynamic memory deallocation 
+	// The k_mem_dealloc system handles coalescing automatically
+	void* ptr = (void*)base;
+	int result = k_mem_dealloc_runner(ptr);
 
-	// 3. Coalesce adjacent free spaces (next then previous)
-
-	// Coalesce with next node
-	if (free_space[new_node].next != -1) {
-		int next_node = free_space[new_node].next;
-
-		// I'm unconfident about byte alignment so doing a +- check here
-		int next_start = free_space[next_node].start;
-		int next_center = base + aligned_size;
-
-		if (next_start <= (next_center + 1) && next_start >= (next_center - 1)) {
-			// Coalesce with next node
-			free_node_valid[next_node] = 0;
-			free_space[new_node].size += free_space[next_node].size;
-			free_space[new_node].next = free_space[next_node].next;
+	// Clear the memory for security (optional but good practice)
+	if (result == RTX_OK) {
+		U16 aligned_size = (size + 7) & ~7;
+		U8* mem_ptr = (U8*)base;
+		for (U16 i = 0; i < aligned_size; i++) {
+			mem_ptr[i] = 0;
 		}
 	}
 
-	// Coalesce with previous node
-	if (prev != -1) {
-		int prev_end = free_space[prev].start + free_space[prev].size;
-		int new_start = free_space[new_node].start;
-
-		// Again, doing a +- check here
-		if (prev_end <= (new_start + 1) && prev_end >= (new_start - 1)) {
-			// Coalesce with previous node
-			free_node_valid[new_node] = 0;
-			free_space[prev].size += free_space[new_node].size;
-			free_space[prev].next = free_space[new_node].next;
-		}
-	}
-
-	return RTX_OK; // Successfully deallocated stack
+	return result; // Return the result from k_mem_dealloc_runner
 }
 
 
@@ -359,38 +288,22 @@ void SVC_Handler_Main( unsigned int *svc_args )
       __set_CONTROL( __get_CONTROL( ) & ~CONTROL_nPRIV_Msk ) ;
       break;
     case 1:  /* Kernel Init */
-		// Initialize memory management
-		mem_pool.start = (U32)pool_data;
-		mem_pool.size = sizeof(pool_data);
-		mem_pool.head = 0;
-
-		for (int j = 0; j < sizeof(pool_data); ++j) {
-			pool_data[j] = 0;
-		}
-
-		free_space[0] = (FreeSpace){			// First/only block of free space
-			.start = (U32)mem_pool.start,
-			.size = mem_pool.size,
-			.next = -1						// -1 marks end of linked list
-		};
-		free_node_valid[0] = 1;
-
-		// Other free spaces are empty
-		for (int i = 1; i < MAX_TASKS; ++i) {
-			free_node_valid[i] = 0;
-			free_space[i] = (FreeSpace){
-				.start = (U32)NULL,
-				.size = 0,
-				.next = -1
-			};
-		}
-
-		// Initialise thread control
+		// Initialize thread control blocks
 		for (int i = 0; i < MAX_TASKS; ++i){
 			tcb_used[i] = 0;
 		}
 
+		// Set kernel initialized flag first (required by k_mem_init_runner)
+		initialized = 1;
+
+		// Initialize dynamic memory system (required for stack allocation)
+		if (k_mem_init_runner() != RTX_OK) {
+			svc_args[0] = RTX_ERR;
+			break;
+		}
+
 		// Create a null task that will run when no other tasks are ready
+		// Now uses dynamic memory allocation instead of static pool
 		allocated = allocate_stack(STACK_SIZE, &stack_ptr, &stack_base);
 		if (allocated != RTX_OK) {
 			svc_args[0] = RTX_ERR;
@@ -402,13 +315,6 @@ void SVC_Handler_Main( unsigned int *svc_args )
 
 		current_tid = 0;
 
-		// Ready queue is empty
-		//ready_head = 0;
-		//ready_tail = 0;
-
-		// Flag for kernel being initialized
-		initialized = 1;
-
 		// Configure interrupt priorities
 		SHPR3 = (SHPR3 & ~(0xFFU << 24)) | (0xF0U << 24);//SysTick is lowest priority (highest number)
 		SHPR3 = (SHPR3 & ~(0xFFU << 16)) | (0xE0U << 16);//PendSV is in the middle
@@ -419,8 +325,9 @@ void SVC_Handler_Main( unsigned int *svc_args )
     	// Gets task argument
     	TCB *task = (TCB *)svc_args[0];
 
-    	// Ensure that stack size matches our requirements
-		if (task == NULL || task->stack_size < STACK_SIZE || task->stack_size > (MAX_TASKS * STACK_SIZE)){
+    	// Validate task parameters for dynamic allocation
+		if (task == NULL || task->stack_size < STACK_SIZE || task->stack_size > 0x8000) {
+			// task->stack_size must be at least STACK_SIZE and reasonable (max 32KB)
 			svc_args[0] = RTX_ERR;
 			break;
 		}
