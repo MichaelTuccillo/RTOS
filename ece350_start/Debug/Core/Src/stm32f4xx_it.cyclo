@@ -4,4 +4,4 @@
 ../Core/Src/stm32f4xx_it.c:121:6:BusFault_Handler	1
 ../Core/Src/stm32f4xx_it.c:136:6:UsageFault_Handler	1
 ../Core/Src/stm32f4xx_it.c:164:6:DebugMon_Handler	1
-../Core/Src/stm32f4xx_it.c:190:6:SysTick_Handler	6
+../Core/Src/stm32f4xx_it.c:190:6:SysTick_Handler	9

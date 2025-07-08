@@ -196,7 +196,15 @@ void SysTick_Handler(void)
   /* USER CODE BEGIN SysTick_IRQn 1 */
   if (kernel_started) {
 	  for (int i = 1; i < MAX_TASKS; ++i) { // skip null task
-		  if (tcb_used[i] && tcb_array[i].time_remaining > 0) {
+		  if (tcb_used[i] && tcb_array[i].state == SLEEPING) {
+			  --tcb_array[i].sleep_time;
+			  if (tcb_array[i].sleep_time == 0) {
+				  tcb_array[i].state = READY; // Add task back to ready tasks
+				  tcb_array[i].time_remaining = tcb_array[i].time_slice; // Reset deadline
+				  SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
+			  }
+		  }
+		  else if (tcb_used[i] && tcb_array[i].time_remaining > 0) {
 			  --tcb_array[i].time_remaining;
 		  }
 	  }

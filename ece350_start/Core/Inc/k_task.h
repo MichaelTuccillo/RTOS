@@ -29,5 +29,8 @@ int osTaskExit(void);
 TCB* get_current_task(void);
 void schedule_next(void);
 U32* get_current_task_stack_ptr(void);
+void osSleep(int timeInMs);
+void osPeriodYield();
+int osSetDeadline(int deadline, task_t TID);
 
 #endif /* INC_K_TASK_H_ */

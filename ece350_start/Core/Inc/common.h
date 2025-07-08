@@ -40,6 +40,7 @@ typedef struct task_control_block {
     U32 stack_base;
     U16 time_remaining;			// 0 to time_slice
     U16 time_slice;				// configured task deadline
+    int sleep_time;
 } TCB;
 
 // Stack allocation (memry pool and free space)

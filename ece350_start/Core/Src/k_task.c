@@ -93,7 +93,7 @@ void thread_switch(void) {
  * @argval time_remaining - number of ms till task deadline
  * @argval time_slice - initial task deadline
  */
-void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args), U16 stack_size, U32* stack_base, U32* stack_ptr, U16 time_remaining, U16 time_slice) {
+void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args), U16 stack_size, U32* stack_base, U32* stack_ptr, U16 time_remaining, U16 time_slice, int sleep_time) {
 	tcb_array[tid].tid = tid;
 	tcb_array[tid].state = task_state;
 	tcb_array[tid].ptask = task_fn;
@@ -103,6 +103,7 @@ void update_tcb(task_t tid, int task_state, void (*task_fn)(void* args), U16 sta
 	tcb_array[tid].stack_high = (U32)stack_base + stack_size; // Calculate stack high address
 	tcb_array[tid].time_remaining = time_remaining;
 	tcb_array[tid].time_slice = time_slice;
+	tcb_array[tid].sleep_time = sleep_time;
 	tcb_used[tid] = 1;
 }
 
@@ -145,7 +146,7 @@ void schedule_next(void) {
 		return;
 	}
 
-	TCB current_tcb = tcb_array[current_tid];
+	//TCB current_tcb = tcb_array[current_tid];
 
 	// Reset time for current task if deadline expired (pre-emption just occurred)
 	if (tcb_array[current_tid].time_remaining == 0)
@@ -154,24 +155,18 @@ void schedule_next(void) {
 	// If no tasks, go to null task (equivalent: tcb_used[0] and no other tcb_used
 	U8 rest_free = (U8)0;
 	for (U8 i = 1; i < MAX_TASKS; ++i) {
-		rest_free = rest_free | tcb_used[(U32)i];
+		if (tcb_array[(U32)i].state != SLEEPING){
+			rest_free = rest_free | tcb_used[(U32)i];
+		}
 	}
 
 	if (tcb_used[0] && !rest_free){
 		current_tid = 0;
 	} else {
-		// Move current TCB into ready state
-		if (tcb_array[current_tid].state == RUNNING){
-			tcb_array[current_tid].state = READY;
-			// Move current to end of queue
-			//ready_queue[ready_tail] = current_tid;
-			//ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
-		}
-
 		// Get next task
 		int earliest_idx = -1;
 		for (int i = MAX_TASKS - 1; i > 0; --i) {
-			if (!tcb_used[i]) continue;
+			if (!tcb_used[i] || tcb_array[(U32)i].state == SLEEPING) continue;
 
 			if (
 					earliest_idx == -1 ||
@@ -275,6 +270,9 @@ void SVC_Handler_Main( unsigned int *svc_args )
   U32* stack_ptr;
   U32 stack_base;
   int allocated;
+  task_t TID;
+  TCB *task;
+  int deadline;
 
   /*
   * Stack contains:
@@ -310,7 +308,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 			break;
 		}
 
-		update_tcb(TID_NULL, READY, null_task, STACK_SIZE, (U32*)stack_base, stack_ptr, DEAD_DFLT, DEAD_DFLT);
+		update_tcb(TID_NULL, READY, null_task, STACK_SIZE, (U32*)stack_base, stack_ptr, DEAD_DFLT, DEAD_DFLT, 0);
 		init_stack(TID_NULL, null_task, stack_ptr);
 
 		current_tid = 0;
@@ -323,7 +321,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
     	break;
     case 2:  /* Create task */
     	// Gets task argument
-    	TCB *task = (TCB *)svc_args[0];
+    	task = (TCB *)svc_args[0];
 
     	// Validate task parameters for dynamic allocation
 		if (task == NULL || task->stack_size < STACK_SIZE || task->stack_size > 0x8000) {
@@ -340,23 +338,26 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		}
 
 		// Helper to get a t_id
-		task_t tid = assign_tid();
+		TID = assign_tid();
 
 		// Already at max number of tasks
-		if (tid < 1){
+		if (TID < 1){
 			svc_args[0] = RTX_ERR;
 			break;
 		}
 
-		task->tid = tid;
+		task->tid = TID;
 
-		update_tcb(tid, READY, task->ptask, task->stack_size, (U32*)stack_base, stack_ptr, task->time_slice, task->time_slice);
-		init_stack(tid, task->ptask, stack_ptr);
+		update_tcb(TID, READY, task->ptask, task->stack_size, (U32*)stack_base, stack_ptr, DEAD_DFLT, DEAD_DFLT, 0);
+		init_stack(TID, task->ptask, stack_ptr);
 
 		// Add task to ready queue
 		//ready_queue[ready_tail] = tid;
 		//ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
-		schedule_next();
+		if (current_tid != 0 && DEAD_DFLT <= tcb_array[current_tid].time_remaining){
+			// Trigger PendSV interrupt to context switch
+			SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
+		}
 
 		// Return success code
 		svc_args[0] = RTX_OK;
@@ -383,6 +384,14 @@ void SVC_Handler_Main( unsigned int *svc_args )
     	// Always reset deadline on osYield
     	tcb_array[current_tid].time_remaining = tcb_array[current_tid].time_slice;
 
+    	// Move current TCB into ready state
+		if (tcb_array[current_tid].state == RUNNING){
+			tcb_array[current_tid].state = READY;
+			// Move current to end of queue
+			//ready_queue[ready_tail] = current_tid;
+			//ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
+		}
+
     	// Trigger PendSV interrupt to context switch
     	SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
     	break;
@@ -397,7 +406,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		deallocate_stack(tcb_array[current_tid].stack_base, tcb_array[current_tid].stack_size);
 
 		// Mark TCB as unused
-		update_tcb(current_tid, DORMANT, null_task, 0, NULL, NULL, DEAD_DFLT, DEAD_DFLT);
+		update_tcb(current_tid, DORMANT, null_task, 0, NULL, NULL, DEAD_DFLT, DEAD_DFLT, 0);
 		tcb_used[current_tid] = 0;
 
 		// If task exit was successful, trigger PendSV to switch tasks
@@ -405,7 +414,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
 
 		break;
 	case 6: /* osTaskInfo */
-		task_t TID = (task_t)svc_args[0];
+		TID = (task_t)svc_args[0];
 		TCB *tcb = (TCB *)svc_args[1];
 
 		// Check TID validity
@@ -432,6 +441,92 @@ void SVC_Handler_Main( unsigned int *svc_args )
 		break;
 	case 10:
 		svc_args[0] = k_mem_init_runner();
+		break;
+	case 11: /*sleep task */
+		int sleepTimeInMs = (int)svc_args[0];
+
+		// Move current TCB into sleeping state
+		if (tcb_array[current_tid].state == RUNNING){
+			tcb_array[current_tid].state = SLEEPING;
+			tcb_array[current_tid].sleep_time = sleepTimeInMs;
+		}
+
+		// Trigger PendSV interrupt to context switch
+		SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
+		break;
+	case 12: /*Period sleep*/
+		// Move current TCB into sleeping state
+		if (tcb_array[current_tid].state == RUNNING){
+			tcb_array[current_tid].state = SLEEPING;
+			tcb_array[current_tid].sleep_time = tcb_array[current_tid].time_remaining;
+		}
+
+		// Trigger PendSV interrupt to context switch
+		SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
+		break;
+	case 13: /* osSetDeadline */
+		TID = (task_t)svc_args[0];
+		deadline = (int)svc_args[1];
+
+		// Check TID validity
+		if (deadline < 1 || TID >= MAX_TASKS || tcb_used[TID] == 0 || TID == current_tid || tcb_array[TID].state != READY) {
+			svc_args[0] = RTX_ERR;
+			break;
+		}
+
+		tcb_array[TID].time_slice = (U16)(deadline);
+		tcb_array[TID].time_remaining = (U16)(deadline);
+
+		if (deadline <= tcb_array[current_tid].time_remaining){
+			// Trigger PendSV interrupt to context switch
+			SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
+		}
+
+		svc_args[0] = RTX_OK;
+		break;
+	case 14:  /* Create task */
+		// Gets task argument
+		task = (TCB *)svc_args[0];
+		deadline = (int)svc_args[1];
+
+		// Validate task parameters for dynamic allocation
+		if (task == NULL || task->stack_size < STACK_SIZE || task->stack_size > 0x8000 || deadline < 1) {
+			// task->stack_size must be at least STACK_SIZE and reasonable (max 32KB)
+			svc_args[0] = RTX_ERR;
+			break;
+		}
+
+		// Helpers to set up task
+		allocated = allocate_stack(task->stack_size, &stack_ptr, &stack_base);
+		if (allocated != RTX_OK) {
+			svc_args[0] = RTX_ERR;
+			break;
+		}
+
+		// Helper to get a t_id
+		TID = assign_tid();
+
+		// Already at max number of tasks
+		if (TID < 1){
+			svc_args[0] = RTX_ERR;
+			break;
+		}
+
+		task->tid = TID;
+
+		update_tcb(TID, READY, task->ptask, task->stack_size, (U32*)stack_base, stack_ptr, deadline, deadline, 0);
+		init_stack(TID, task->ptask, stack_ptr);
+
+		// Add task to ready queue
+		//ready_queue[ready_tail] = tid;
+		//ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
+		if (deadline < tcb_array[current_tid].time_slice){
+			// Trigger PendSV interrupt to context switch
+			SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
+		}
+
+		// Return success code
+		svc_args[0] = RTX_OK;
 		break;
     default: /* unknown SVC */
     	printf("SVC number %i\r\n", svc_number);
@@ -483,6 +578,20 @@ int osCreateTask(TCB* task){
 	return result;
 }
 
+int osCreateDeadlineTask(int deadline, TCB* task){
+	int result;
+	__asm volatile (
+		"mov r0, %1 \n"   // Pass tid as arg in r0 (becomes args[0])
+		"mov r1, %2 \n"   // r1 = task_copy
+		"svc #14 \n"       // Trigger SVC
+		"mov %0, r0 \n"   // Retrieve return value from r0
+		: "=r" (result)   // output
+		: "r" (task), "r" (deadline)      // inputs
+		: "r0", "r1", "memory"            // clobbered
+	);
+	return result;
+}
+
 
 /*
  * @brief  Voluntaily stops the current task and allows the scheduler to run
@@ -491,6 +600,43 @@ int osCreateTask(TCB* task){
 void osYield(void){
 	__asm("SVC #4");
 	return;
+}
+
+/*
+ * @brief  Voluntaily stops the current task, sets it to sleep and allows the scheduler to run
+ * @return None
+ */
+void osSleep(int timeInMs){
+	__asm volatile(
+		"mov    r0, %0   \n"  // load timeInMs into r0
+		"svc    #11      \n"  // call the Sleep SVC
+		:
+		: "r"(timeInMs)       // input: %0 = timeInMs in any register
+		: "r0", "memory"      // clobbers
+	);
+}
+
+/*
+ * @brief  Voluntaily stops the current periodic task, sets it to sleep and allows the scheduler to run
+ * @return None
+ */
+void osPeriodYield(){
+	__asm("SVC #12");
+	return;
+}
+
+int osSetDeadline(int deadline, task_t TID){
+	int result;
+	__asm volatile (
+		"mov r0, %1 \n"   // Pass tid as arg in r0 (becomes args[0])
+		"mov r1, %2 \n"   // r1 = task_copy
+		"svc #13 \n"       // Trigger SVC
+		"mov %0, r0 \n"   // Retrieve return value from r0
+		: "=r" (result)   // output
+		: "r" (TID), "r" (deadline)      // inputs
+		: "r0", "r1", "memory"            // clobbered
+	);
+	return result;
 }
 
 /*
