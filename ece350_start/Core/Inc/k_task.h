@@ -32,5 +32,6 @@ U32* get_current_task_stack_ptr(void);
 void osSleep(int timeInMs);
 void osPeriodYield();
 int osSetDeadline(int deadline, task_t TID);
+int osCreateDeadlineTask(int deadline, TCB* task);
 
 #endif /* INC_K_TASK_H_ */

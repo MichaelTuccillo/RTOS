@@ -1,3 +1,4 @@
-../Core/Src/main.c:9:6:Task1	48	static
-../Core/Src/main.c:21:6:Task2	16	static
-../Core/Src/main.c:28:5:main	40	static
+../Core/Src/main.c:12:6:TaskA	16	static
+../Core/Src/main.c:19:6:TaskB	16	static
+../Core/Src/main.c:26:6:TaskC	16	static
+../Core/Src/main.c:33:5:main	40	static

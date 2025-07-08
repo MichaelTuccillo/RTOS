@@ -46,8 +46,10 @@ int kernel_started = 0;
  * This task simply yields control to the scheduler.
  */
 void null_task(void* args) {
-	printf("In the Null Task!\r\n");
-	osYield();
+	while(1){
+		//printf("In the Null Task!\r\n");
+		osYield();
+	}
 }
 
 TCB* get_current_task(void) {
@@ -273,6 +275,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
   task_t TID;
   TCB *task;
   int deadline;
+  U16 size_aligned;
 
   /*
   * Stack contains:
@@ -348,13 +351,14 @@ void SVC_Handler_Main( unsigned int *svc_args )
 
 		task->tid = TID;
 
-		update_tcb(TID, READY, task->ptask, task->stack_size, (U32*)stack_base, stack_ptr, DEAD_DFLT, DEAD_DFLT, 0);
+		size_aligned = (task->stack_size + 7) & ~0x7;
+		update_tcb(TID, READY, task->ptask, size_aligned, (U32*)stack_base, stack_ptr, DEAD_DFLT, DEAD_DFLT, 0);
 		init_stack(TID, task->ptask, stack_ptr);
 
 		// Add task to ready queue
 		//ready_queue[ready_tail] = tid;
 		//ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
-		if (current_tid != 0 && DEAD_DFLT <= tcb_array[current_tid].time_remaining){
+		if (kernel_started != 0 && DEAD_DFLT <= tcb_array[current_tid].time_remaining){
 			// Trigger PendSV interrupt to context switch
 			SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
 		}
@@ -514,13 +518,14 @@ void SVC_Handler_Main( unsigned int *svc_args )
 
 		task->tid = TID;
 
-		update_tcb(TID, READY, task->ptask, task->stack_size, (U32*)stack_base, stack_ptr, deadline, deadline, 0);
+		size_aligned = (task->stack_size + 7) & ~0x7;
+		update_tcb(TID, READY, task->ptask, size_aligned, (U32*)stack_base, stack_ptr, deadline, deadline, 0);
 		init_stack(TID, task->ptask, stack_ptr);
 
 		// Add task to ready queue
 		//ready_queue[ready_tail] = tid;
 		//ready_tail = (ready_tail + 1) % (MAX_TASKS+5);
-		if (deadline < tcb_array[current_tid].time_slice){
+		if (kernel_started != 0 && deadline <= tcb_array[current_tid].time_remaining){
 			// Trigger PendSV interrupt to context switch
 			SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
 		}

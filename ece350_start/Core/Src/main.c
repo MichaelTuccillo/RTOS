@@ -1,28 +1,33 @@
 #include "common.h"
 #include "k_task.h"
+#include "k_mem.h"
 #include "main.h"
 #include <stdio.h>
 
-
 int i_test = 0;
 
-void Task1(void *) {
-	i_test++;
-	osYield();
+int i_test2 = 0;
 
-	//instead of a while loop, keep recreating itself and exiting
-	TCB st_mytask;
-	st_mytask.ptask = &Task1;
-	st_mytask.stack_size = 0x400;
-	osCreateTask(&st_mytask);
-	osTaskExit();
+
+void TaskA(void *) {
+   while(1){
+      printf("%d, %d\r\n", i_test, i_test2);
+      osPeriodYield();
+   }
 }
 
-void Task2(void *) {
-	while(1){
-		printf("Back to you %d\r\n",i_test);
-		osYield();
-	}
+void TaskB(void *) {
+   while(1){
+      i_test = i_test + 1;
+      osPeriodYield();
+   }
+}
+
+void TaskC(void *) {
+   while(1){
+      i_test2 = i_test2 + 1;
+      osPeriodYield();
+   }
 }
 
 int main(void) {
@@ -39,15 +44,18 @@ int main(void) {
   /* MCU Configuration is now complete. Start writing your code below this line */
 
   osKernelInit();
+  k_mem_init();
 
   TCB st_mytask;
-  st_mytask.stack_size = 0x400;
+    st_mytask.stack_size = STACK_SIZE;
+    st_mytask.ptask = &TaskA;
+    osCreateDeadlineTask(4, &st_mytask);
 
-  st_mytask.ptask = &Task1;
-  osCreateTask(&st_mytask);
+    st_mytask.ptask = &TaskB;
+    osCreateDeadlineTask(4, &st_mytask);
 
-  st_mytask.ptask = &Task2;
-  osCreateTask(&st_mytask);
+    st_mytask.ptask = &TaskC;
+    osCreateDeadlineTask(12, &st_mytask);
 
   osKernelStart();
 
