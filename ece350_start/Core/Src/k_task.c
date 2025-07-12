@@ -273,6 +273,7 @@ void SVC_Handler_Main( unsigned int *svc_args )
   U32 stack_base;
   int allocated;
   task_t TID;
+  task_t prev_tid;
   TCB *task;
   int deadline;
   U16 size_aligned;
@@ -333,19 +334,24 @@ void SVC_Handler_Main( unsigned int *svc_args )
 			break;
 		}
 
-		// Helpers to set up task
-		allocated = allocate_stack(task->stack_size, &stack_ptr, &stack_base);
-		if (allocated != RTX_OK) {
-			svc_args[0] = RTX_ERR;
-			break;
-		}
-
 		// Helper to get a t_id
 		TID = assign_tid();
 
 		// Already at max number of tasks
 		if (TID < 1){
 			svc_args[0] = RTX_ERR;
+			break;
+		}
+
+		// Helpers to set up task
+		prev_tid = current_tid;	// Save current TID
+		current_tid = TID;				// pre-req for allocate_stack
+		allocated = allocate_stack(task->stack_size, &stack_ptr, &stack_base);
+		current_tid = prev_tid;			// Restore current TID
+
+		if (allocated != RTX_OK) {
+			svc_args[0] = RTX_ERR;
+			tcb_used[TID] = 0;			// restore TID for use
 			break;
 		}
 
@@ -500,19 +506,24 @@ void SVC_Handler_Main( unsigned int *svc_args )
 			break;
 		}
 
-		// Helpers to set up task
-		allocated = allocate_stack(task->stack_size, &stack_ptr, &stack_base);
-		if (allocated != RTX_OK) {
-			svc_args[0] = RTX_ERR;
-			break;
-		}
-
 		// Helper to get a t_id
 		TID = assign_tid();
 
 		// Already at max number of tasks
 		if (TID < 1){
 			svc_args[0] = RTX_ERR;
+			break;
+		}
+
+		// Helpers to set up task
+		prev_tid = current_tid;	// Save current TID
+		current_tid = TID;				// pre-req for allocate_stack
+		allocated = allocate_stack(task->stack_size, &stack_ptr, &stack_base);
+		current_tid = prev_tid;			// Restore current TID
+
+		if (allocated != RTX_OK) {
+			svc_args[0] = RTX_ERR;
+			tcb_used[TID] = 0;			// restore TID for use
 			break;
 		}
 
